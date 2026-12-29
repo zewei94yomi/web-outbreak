@@ -1,0 +1,147 @@
+/* Dock 07 radio. The transparent area between controls passes drag, aim
+   and fire straight through to the field. */
+#hud #openLog{width:var(--head-size);padding:0;color:#9de3ec}
+#dispatch{
+ --signal:#8becdf;position:absolute;top:var(--lane);right:var(--r);width:clamp(255px,24vw,354px);
+ padding:11px 14px 13px 15px;pointer-events:none;color:#f1f6ed;
+ background:linear-gradient(112deg,#0a2632f7,#04111cf2);
+ border:1px solid #5694a075;border-left:3px solid var(--signal);
+ clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%);
+ animation:deploy .16s ease-out;
+}
+#dispatch .signal{display:flex;align-items:center;gap:7px;line-height:1.2;color:var(--signal);font-size:13px}
+.signal svg{width:22px;stroke:currentColor;stroke-width:2.6}
+.signal span{margin-left:auto;font-weight:750;letter-spacing:.05em}
+#airLine{margin-top:7px;line-height:1.6;font-size:14px;font-weight:550;text-wrap:pretty}
+#dispatch.liveOrder{--signal:#ffc46b}
+.liveOrder #airLine{font-weight:750;font-size:15px}
+.liveOrder #airTitle{font:900 16px var(--mono)}
+#orders{display:grid;gap:5px;margin-top:9px}
+#orders button{height:auto;min-height:38px;justify-content:start;font-size:13px;letter-spacing:0;
+ padding:6px 8px;gap:7px;pointer-events:auto;background:#102d3c;border-color:#7bafbf84}
+#orders button+button{background:#312116;border-color:#ffb3579c}
+#orders button[aria-pressed=true]{border-color:#95ffce;background:#133d35;color:#a2fdd4}
+#orders b{margin-left:auto;color:var(--signal);font:900 15px var(--mono)}
+#orders i{position:absolute;bottom:0;height:3px;left:0;background:var(--signal);transition:width 1s linear}
+#play:has(#crisis:not([hidden])) #dispatch{top:calc(var(--lane) + 115px)}
+#play:is(.constructing,.researching) #dispatch,#play:has(:is(#atlas,#pack):not([hidden])) #dispatch{display:none}
+#play.signalAlert #taskTip{color:#ffd896;background:#36170cec;border-bottom:2px solid #ff9757}
+#play.signalAlert #ping.interrupt{outline:2px solid #ffb14c;box-shadow:0 0 20px #ff803a9e}
+#missionFlash{
+ --mark:#84ffca;--haze:#114239f7;position:fixed;left:50%;translate:-50% 0;top:max(22vh,165px);
+ z-index:11;pointer-events:none;display:flex;align-items:center;justify-content:center;gap:15px;
+ padding:12px 30px 14px 22px;color:var(--mark);text-align:left;
+ width:max-content;max-width:min(56vw,590px);min-width:min(38vw,380px);
+ border-block:1px solid currentColor;
+ clip-path:polygon(0 12px,12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%);
+ background:linear-gradient(117deg,var(--haze),#04131df7 60%,#061019f7);
+ box-shadow:inset 0 -3px #ffffff0d;
+}
+#missionFlash.failed{--mark:#ff956c;--haze:#5d201af7}
+#missionFlash:after{content:"";position:absolute;top:0;right:0;height:100%;width:30px;background:repeating-linear-gradient(116deg,currentColor 0 3px,transparent 3px 7px);opacity:.17;mask-image:linear-gradient(90deg,transparent,#000)}
+#missionFlash svg{width:46px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:5;filter:drop-shadow(0 0 10px var(--haze))}
+#missionFlash .crest{stroke-width:2;fill:currentColor;fill-opacity:.13}
+#missionFlash:not(.failed) .cross,#missionFlash.failed .check{display:none}
+#missionFlash strong{display:block;font:900 italic clamp(22px,2.4vw,36px)/1.23 Arial,sans-serif;letter-spacing:-.045em;white-space:nowrap}
+#missionFlash p{font-size:14px;line-height:1.45;font-weight:650;color:#eff6ef;margin-top:2px;text-wrap:balance}
+#missionFlash .reportLabel{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.35}
+.reportLabel b{background:var(--mark);padding:1px 5px;color:#09212a;font-size:11px}
+.reportLabel small{font-size:inherit;font-weight:800;letter-spacing:.055em}
+#missionFlash.optional{padding-block:8px;min-width:0}
+#missionFlash.optional strong{font-size:24px}
+#missionFlash.optional svg{width:35px}
+#missionFlash.optional .reportLabel b{background:transparent;outline:1px solid;color:inherit}
+#vote #missionFlash,#results #missionFlash{position:relative;inset:auto;translate:none;grid-column:1/-1;width:100%;max-width:none;margin-top:10px;min-width:0;padding:9px 12px;gap:12px;justify-content:flex-start}
+:is(#vote,#results) #missionFlash strong{font-size:22px;display:inline-block;vertical-align:middle}
+:is(#vote,#results) #missionFlash svg{width:32px}
+:is(#vote,#results) .reportLabel{float:right;margin:5px 0 0 16px}
+:is(#vote,#results) #missionFlash p{font-size:13px}
+body:has(#missionFlash:not([hidden])) #toast{top:var(--t)}
+#journal{line-height:1.6;color:#c4d7db}
+#logTitle{font-size:16px;font-weight:800;color:var(--cyan)}
+#journal p{font-size:15px;margin:6px 0 9px}
+#logGoal{display:block;padding:8px 12px;border-left:3px solid currentColor;color:#ffcf86;background:#f5a04d13}
+#logHistory{padding:0;margin:16px 0}
+#logHistory li{display:grid;gap:2px;list-style:none;border-top:1px solid var(--line);padding:9px 0;font-size:13px}
+#logHistory b{color:var(--green)}
+#logHistory .failed b{color:#ff9679}
+@media(max-height:680px),(max-width:960px){
+ #missionFlash{top:max(22vh,132px);gap:9px;padding:7px 16px;min-width:0}
+ #missionFlash strong,#missionFlash.optional strong{font-size:22px}
+ #missionFlash svg{width:32px}
+ #missionFlash p{font-size:12px}
+ #dispatch{padding:8px 11px}
+ #dispatch .signal{font-size:12px}
+ #dispatch #airLine{font-size:13px;line-height:1.45;margin-top:4px}
+ #play:has(#crisis:not([hidden])) #dispatch{top:calc(var(--lane) + 98px)}
+ #orders button{font-size:12px;gap:5px}
+ #vote #missionFlash,#results #missionFlash{padding:5px 9px;gap:7px;margin-top:4px}
+ :is(#vote,#results) #missionFlash svg{width:24px}
+ :is(#vote,#results) #missionFlash strong{font-size:18px}
+ :is(#vote,#results) #missionFlash p{font-size:12px}
+}
+@media(max-height:555px),(max-width:710px){
+ #hud #openLog{width:27px}
+ #hud #squad{padding:0 5px}
+ #hud #squad svg{display:none}
+ #dispatch,#play:has(#crisis:not([hidden])) #dispatch{
+    top:calc(var(--t) + 92px);right:auto;left:50%;translate:-50% 0;width:min(53vw,425px);padding:6px 10px 8px}
+ #dispatch .signal{font-size:11px}
+ #dispatch #airLine{font-size:12px;line-height:1.35;margin-top:2px}
+ #dispatch.liveOrder #airLine{margin:0;text-align:center;font-weight:750}
+ .liveOrder .signal svg,.liveOrder #caller{display:none}
+ .liveOrder #airTitle{position:absolute;right:10px;top:5px;font-size:12px}
+ #orders{gap:4px;grid-template-columns:1fr 1fr;margin-top:4px}
+ #orders button{min-height:32px;padding:4px;font-size:11px;gap:3px;justify-content:center}
+ #orders kbd{padding:1px 3px}
+ #orders b{font-size:12px;margin:0}
+ #orders b:empty{display:none}
+ #missionFlash,#missionFlash.optional{top:var(--t);padding:6px 12px;min-width:0;max-width:53vw}
+ #missionFlash strong,#missionFlash.optional strong{font-size:19px}
+ #missionFlash p,#missionFlash .reportLabel,.reportLabel b{font-size:11px}
+ body:has(>#missionFlash:not([hidden])) #round{visibility:hidden}
+ body:has(>#missionFlash:not([hidden])) #toast{visibility:hidden}
+ #play:has(#gate:not([hidden]),#boss:not([hidden])) #dispatch:not(.liveOrder){top:calc(var(--t) + 113px)}
+ :is(#vote,#results) #missionFlash>div{display:flex;align-items:center;gap:10px}
+ :is(#vote,#results) #missionFlash .reportLabel{margin:0;float:none;font-size:11px}
+ :is(#vote,#results) #missionFlash strong{font-size:16px}
+ :is(#vote,#results) #missionFlash p{font-size:11px}
+ :is(#vote,#results) #missionFlash svg{width:20px}
+}
+@media(max-width:710px) and (orientation:portrait){
+ #dispatch,#play:has(#crisis:not([hidden])) #dispatch,#play:has(#gate:not([hidden]),#boss:not([hidden])) #dispatch:not(.liveOrder){
+  top:calc(var(--t) + 175px);width:min(90%,400px)}
+ #missionFlash,#missionFlash.optional{top:calc(var(--t) + 165px);max-width:90vw}
+ body:has(>#missionFlash:not([hidden])) #round{visibility:visible}
+ body:has(>#missionFlash:not([hidden])) #dispatch{top:calc(var(--t) + 260px)!important}
+ :is(#vote,#results) #missionFlash>div{display:block}
+ :is(#vote,#results) #missionFlash .reportLabel{display:none}
+}
+/* Keep the approach to a doorway visible in landscape. The two-choice
+   radio prompt still stays in thumb reach at the centre of the screen. */
+@media(orientation:landscape) and (min-width:635px) and (max-height:555px){
+ #play #crew + #dispatch:not(.liveOrder){
+  top:calc(var(--t) + var(--head-size) * 3 + 20px);
+  left:var(--l);width:min(27vw,224px);translate:none;
+  padding:6px 8px 8px;
+ }
+ #play #crew:not(:empty) + #dispatch:not(.liveOrder){
+  left:calc(var(--l) + var(--vital-size) + 6px);
+  width:clamp(140px,20vw,212px);
+ }
+ #dispatch:not(.liveOrder) .signal{gap:4px}
+ #dispatch:not(.liveOrder) .signal svg{width:15px}
+ #dispatch:not(.liveOrder) #airTitle{white-space:nowrap}
+ #dispatch:not(.liveOrder) #caller{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+}
+#round #bearing{font-size:.85em;color:#ffcf82;padding-left:6px;border-left:1px solid #95bbbf69}
+#round #bearing:empty{display:none}
+@media(max-width:605px){#round #bearing{display:none}}
+@media(min-height:556px) and (min-width:711px) and (max-width:1110px){
+ #dispatch{width:244px}
+ #play:has(#crisis:not([hidden])) #dispatch{top:calc(var(--lane) + 117px)}
+ #missionFlash,#missionFlash.optional{max-width:46vw;min-width:0;top:calc(var(--t) + 141px);padding:9px 15px;gap:10px}
+ #missionFlash strong{font-size:22px}
+ #missionFlash p{font-size:12px}
+ body:has(#dispatch:not([hidden]))>#missionFlash{left:46%;max-width:40vw}
+}

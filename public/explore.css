@@ -1,0 +1,124 @@
+/* Port field equipment. Keep the reticle and horizon clear of assignments. */
+#play.roaming #round>.chapter,#play.roaming #atlas>p{display:none}
+#portHud{max-width:100%;color:#f0ecdc;--glass:#121715eb}
+:is(#portHud,#portRoutes) svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8}
+#portHud :is(header,nav),#portSector,#portTeams{display:flex;align-items:center}
+#portHud header{justify-content:space-between;gap:16px;height:var(--head-size);padding:0 13px;border-top:2px solid #dedaca7d;background:var(--glass)}
+#portSector{gap:8px;font-size:14px}
+#portSector i{display:block;width:6px;height:15px;background:var(--risk);transform:skew(-12deg)}
+#portSector em{color:var(--risk);font:600 12px system-ui}
+#portTime{font:700 20px var(--mono);letter-spacing:.04em}
+.closing #portTime{color:#ff8768}
+#portTeams{gap:4px;color:#b5b9ac;font:500 13px var(--mono)}
+#portHud nav{gap:2px;margin-top:2px}
+#play #hud #portHud button{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;height:33px;padding:0 10px;letter-spacing:.01em;border:0;border-radius:0;background:var(--glass);color:#e5e2d7;font-size:13px;font-weight:600;box-shadow:none}
+#play #hud #portHud #portExit{flex-shrink:0;color:#bcdeca}
+#play #hud #portHud #portExit.canLeave{color:#e4ffea;background:linear-gradient(to right,#619373 var(--boarding),#214533 var(--boarding));outline:1px solid #a4d7ae}
+#play #hud #portHud #portExit.blocked{background:#6b3024;outline-color:#d4765e;color:#ffe7ce}
+#portHud button span{overflow:hidden;text-overflow:ellipsis}
+#portHud kbd{height:auto;font:600 11px var(--mono);padding:1px 4px;border:1px solid #f3ecda55;background:none;color:inherit}
+#portAlert{width:fit-content;max-width:100%;margin:4px auto 0;background:#121612e6;color:#ffd38f;padding:4px 12px;white-space:normal;font-size:13px;font-weight:600;line-height:1.3}
+#portAlert[data-level=contact]{background:#732c1bfa;color:#ffe8d3}
+/* Use the real map aspect ratio. The chart button is also the hit surface. */
+#play.roaming #atlas{
+ --rail:clamp(226px,22vw,290px);--line:#ebe9d21f;
+ width:min(94vw,calc((100dvh - 110px)*1.5686 + var(--rail)),1240px);
+ display:grid;grid-template-columns:minmax(0,1fr) var(--rail);
+ grid-template-areas:"head head" "map rail" "key rail";
+ background:#101513;color:#edeadf;border:1px solid #ede9d545;
+ box-shadow:0 0 0 100vmax #050806bf,0 18px 70px #03050566
+}
+#play.roaming #atlas>div{grid-area:head;border-bottom:1px solid var(--line);padding:9px 14px;gap:16px}
+#play.roaming #atlas h2{font:750 17px system-ui;color:#f2ecdc;border-left:4px solid #ec9560;padding-left:10px}
+#play.roaming #location{color:#c3c4b9;font-size:13px;font-weight:500}
+#play.roaming #closeMap{margin-left:auto;background:#ede9d513;color:#edeadc;border:0;height:30px;padding:0 12px;box-shadow:none;flex-shrink:0}
+#play.roaming #chart{grid-area:map;align-self:center;background:none;width:100%;aspect-ratio:1200/765}
+#play.roaming #chart canvas{display:block;width:100%;height:auto}
+#portRoutes{grid-area:rail;display:grid;grid-template-rows:auto repeat(5,minmax(46px,1fr)) auto auto;background:#191e1a;border-left:1px solid var(--line);padding:0 14px 12px}
+#portRoutes .routeHead{display:flex;justify-content:space-between;align-items:center;padding:13px 0}
+#portRoutes .routeHead b{font-size:14px;letter-spacing:.12em;color:#dfddd0}
+#atlas #portCountdown{font:600 16px var(--mono);color:#ebb489}
+#portRoutes [data-route]{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:3px 8px;align-content:center;text-align:left;align-items:center;background:none;color:inherit;border:0;border-top:1px solid var(--line);height:auto;box-shadow:none;padding:4px;letter-spacing:0}
+#portRoutes [data-route] svg{color:var(--point);grid-row:span 2;width:21px;height:21px}
+#portRoutes [data-route] b{font-size:15px;font-weight:650;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#atlas #portRoutes [data-route] span{color:#e1decd;font:500 13px var(--mono)}
+#portRoutes [data-route] small{grid-column:2/-1;line-height:1.4;font-size:12px;font-weight:500;color:var(--point)}
+#portRoutes [aria-pressed=true]{background:#dbc19812;box-shadow:inset 2px 0 var(--point)}
+#portActions{display:flex;gap:5px;padding-top:8px}
+#portActions button{flex:1;padding:0;height:36px;font:600 13px system-ui;letter-spacing:.04em;border:1px solid var(--line);background:#e3e2c80b;color:#eeead9;box-shadow:none}
+#portActions #portPing{background:#e7e3d3;color:#141a18}
+#atlas #portHelp{line-height:1.6;color:#afb5a9;text-align:left;font-size:12px;font-weight:400;padding:12px 0 0}
+#portLegend{grid-area:key;display:flex;align-items:center;gap:16px;border-top:1px solid var(--line);padding:9px 15px;align-self:end}
+#atlas #portLegend span,#portLegend em{font:500 12px system-ui;color:#d9d8cc}
+#portLegend em{margin-left:auto;color:#aaa99e}
+#portLegend span:before{content:'';display:inline-block;width:8px;height:8px;margin:0 6px 1px 0;background:#e5c079}
+#portLegend span:nth-child(2):before{background:#ff8c67;transform:rotate(45deg)}
+#portLegend span:nth-child(3):before{border:2px solid #93edbb;background:none;border-radius:50%;width:6px;height:6px}
+#portLegend span:nth-child(4):before{background:#ff6959;transform:rotate(45deg)}
+@media(hover:hover){
+ #play #hud #portHud button:hover,#portRoutes button:enabled:hover,#play.roaming #closeMap:hover{background:#384039}
+}
+@media(max-width:980px),(max-height:600px){
+ #portHud header{gap:9px;padding:0 8px}
+ #portSector,#portTeams{gap:4px;font-size:12px}
+ #portTime{font-size:16px}
+ #portSector em{font-size:11px}
+ #play #hud #portHud button{height:28px;padding:0 6px;gap:4px;font-size:12px}
+ #portHud svg{width:14px;height:14px}
+ #portAlert{font-size:11px;padding:3px 7px}
+ #play.roaming #atlas{--rail:214px;width:min(96vw,calc((100dvh - 81px)*1.5686 + var(--rail)))}
+ #play.roaming #atlas>div{padding:5px 8px;gap:10px}
+ #play.roaming #atlas h2{font-size:14px;padding-left:6px}
+ #play.roaming #location{font-size:11px}
+ #play.roaming #closeMap{height:25px;padding:0 8px;font-size:12px}
+ #portRoutes{padding:0 9px 8px;grid-template-rows:auto repeat(5,minmax(38px,1fr)) auto}
+ #portRoutes .routeHead{padding:6px 2px}
+ #portRoutes .routeHead b,#atlas #portCountdown{font-size:12px}
+ #portRoutes [data-route]{gap:1px 5px;grid-template-columns:17px minmax(0,1fr) auto;padding:2px 4px}
+ #portRoutes [data-route] b{font-size:13px}
+ #portRoutes [data-route] svg{width:16px;height:16px}
+ #atlas #portRoutes [data-route] span{font-size:11px}
+ #portRoutes [data-route] small{font-size:11px}
+ #portActions button{height:29px;font-size:12px}
+ #portActions{padding-top:4px}
+ #portLegend{padding:6px 8px;gap:9px}
+ #atlas #portLegend span,#portLegend em{font-size:10px}
+ #portHelp{display:none}
+}
+@media(max-width:700px) and (orientation:portrait){
+ #play.roaming #atlas{grid-template-areas:"head" "map" "key" "rail";grid-template-columns:1fr;width:min(96vw,calc((100dvh - 305px)*1.5686))}
+ #play.roaming #atlas h2{flex:none}
+ #play.roaming #location{font-size:10px;line-height:1.3}
+ #portRoutes{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto repeat(3,55px);column-gap:6px;border:0}
+ #portRoutes .routeHead{grid-column:1/-1}
+ #portRoutes [data-route]{gap:3px}
+ #portRoutes [data-route] b{font-size:12px}
+ #portActions{align-items:center}
+ #portActions button{height:38px;font-size:11px}
+ #portHelp{display:block;grid-column:1/-1}
+}
+@media(max-width:610px){
+ #play.roaming #round{left:calc(var(--vital-size) + 5px);width:calc(100% - var(--vital-size) - 110px);transform:none}
+ #portHud{width:100%}
+ #portHud header{padding:0 6px;gap:2px}
+ #portTime{font-size:13px}
+ #portSector{font-size:11px}
+ #portSector i{width:3px;height:11px}
+ #portSector em{font-size:10px}
+ #portTeams,#portHud kbd,#portExit svg{display:none}
+ #play #hud #portHud button{height:29px;font-size:11px;gap:2px;padding:0 4px}
+ #portLegend em{display:none}
+ #portLegend{justify-content:space-between}
+}
+@media(max-width:348px){
+ #play.roaming #hud #openLog{display:none}
+ #play.roaming #round{width:calc(100% - var(--vital-size) - 91px)}
+ #portSector i,#portMap svg{display:none}
+ #portHud header{padding-inline:3px}
+}
+@media(max-height:360px){
+ #play.roaming #atlas{--rail:186px}
+ #portRoutes{grid-template-rows:repeat(5,minmax(36px,1fr)) auto;padding:0 4px 4px}
+ #portRoutes .routeHead{display:none}
+ #portRoutes [data-route] small{font-size:10px}
+}
