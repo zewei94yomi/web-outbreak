@@ -33,7 +33,7 @@
     const cache=new Map();
     return {
       randomInt:(min,max)=>min+Math.floor(Math.random()*(max-min)),
-      randomBytes:n=>({toString:()=>hex(n)}),version:'12.1.0',
+      randomBytes:n=>({toString:()=>hex(n)}),version:'12.2.0',
       profiles:{
         open(key){
           if(typeof key!=='string'||!/^[0-9a-f]{48}$/.test(key))key=hex(24);

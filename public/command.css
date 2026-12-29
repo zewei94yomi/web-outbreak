@@ -2,7 +2,6 @@
 :root{
  --ink:#0b0d0c;--fg:#f3f1e9;--paper:#edede7;--sub:#bac0bd;--orange:#ff9d5d;--signal:#ff7439;
  --green:#c6dea9;--steel:#abb4b3;--cyan:#a4c5c7;--glass:#101413f5;--line:#d8e4db33;
- --crew-art:url('ui/crew.png');
 }
 body{background:var(--ink);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
 button{background:#161b19;color:var(--paper);border-color:var(--line);box-shadow:none;letter-spacing:.035em}
@@ -80,7 +79,9 @@ button.primary:after{display:none}
 #dossier{background:none;width:100%;text-align:left;justify-content:start;height:clamp(73px,10.25dvh,119px);padding:0;gap:15px;
  margin:var(--gap) 0 0;border:none;color:var(--paper)}
 #dossier:disabled{filter:none}
-.mug{display:block;background:var(--crew-art) var(--col,0) var(--row,0)/400% 200% no-repeat;aspect-ratio:1;flex-shrink:0}
+/* Offline embeds the atlas as a large data URI. Keep it out of custom
+   properties and declarations that need variable substitution. */
+.mug{display:block;background-image:url('ui/crew.png');background-position:var(--col,0) var(--row,0);background-size:400% 200%;background-repeat:no-repeat;aspect-ratio:1;flex-shrink:0}
 #dossier .mug{height:100%;mask-image:linear-gradient(to right,black 75%,transparent)}
 #dossier>span{display:grid;gap:3px;line-height:1.35;letter-spacing:.035em;white-space:normal;min-width:0}
 #dossier #sector{font:500 clamp(11px,1.43dvh,16px) var(--mono);color:#d5d6ce}

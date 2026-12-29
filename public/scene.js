@@ -9,6 +9,7 @@ const tau=Math.PI*2,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 const compact=matchMedia('(pointer: coarse)').matches;
 let enabled=false,started=false,motion=true,renderer,scene,menu,cam,port,actors,gear,ordnance,fields,kinetics,fort,depart=0;
 let w=0,h=0,dpr=1,scale=1,cx=600,cz=425,px=0,pz=0,prev=0,shake=0,red=0;
+let recoil=null;
 let previous=new Map(),fx=[],blood=[],previewing=false;
 let factor=1,frames=0,slow=0,low=false,preset='auto';
 const tilt=40*Math.PI/180;
@@ -70,7 +71,7 @@ function quality(mode){
 }
 function reset(){
   init();if(!enabled){old.reset();return}
-  fx=[];blood=[];previous.clear();actors.reset();ordnance.reset();fields.reset();kinetics.reset();prev=shake=red=depart=0;
+  recoil=null;fx=[];blood=[];previous.clear();actors.reset();ordnance.reset();fields.reset();kinetics.reset();prev=shake=red=depart=0;
   window.Stronghold?.reset();fort?.hide();
   previewing=false;inside=0;frames=slow=0;resize()
 }
@@ -79,13 +80,16 @@ function event(e,id){
   actors.event(e,id);ordnance.event(e);fields.event(e);kinetics.event(e,id);
   window.Stronghold?.event(e);
   if(e.type==='hurt'&&e.target===id){red=1;shake=6}
-  if(e.type==='shot'&&e.heavy&&e.by===id)shake=Math.max(shake,1.45);
+  if(motion&&e.type==='shot'&&e.weapon!=='turret'&&e.by===id&&e.x2!=null){
+    const angle=Math.atan2(e.y2-e.y,e.x2-e.x);
+    recoil={x:Math.cos(angle),z:Math.sin(angle),weight:e.force||1,born:performance.now()};
+  }
   if(e.effect!=='ember'&&['blast','strike','boss','rage','chain','repulse','surge'].includes(e.type)){
     const close=Math.hypot(e.x-cx,e.y-cz)<380;
     shake=Math.max(shake,close?e.type==='strike'?10:5:2)
   }
   if(e.type==='kill'){
-    blood.push([e.x,e.y,e.id]);if(blood.length>65)blood.shift()
+    blood.push([e.x,e.y,e.id,e.dir||0]);if(blood.length>65)blood.shift()
   }
   fx.push({...e,born:performance.now()});if(fx.length>170)fx.shift()
 }
@@ -173,12 +177,14 @@ function meter(p,primary,progress){
 function overlayWorld(s,me,t,input){
   c.clearRect(0,0,w,h);
   const time=t*.001;
-  for(const [x,z,seed] of blood){
+  for(const [x,z,seed,angle] of blood){
     const [u,v]=project(x,z),scale=magnification(x,z);
-    c.fillStyle='#47182180';
-    for(let j=0;j<5;j++){
-      c.beginPath();c.ellipse(u+Math.sin(seed+j)*11*scale,v+Math.cos(6*seed+j*5)*6*scale,
-        scale*(4+j),scale*(1+j*.5),seed+j,0,tau);c.fill()
+    if(u< -80||u>w+80||v< -80||v>h+80)continue;
+    c.fillStyle='#47182185';
+    for(let j=0;j<9;j++){
+      const a=angle+.46*Math.sin(seed+j),r=scale*(j<5?12+j*2:5*j);
+      c.beginPath();c.ellipse(u+Math.cos(a)*r,v+Math.sin(a)*sn*r,
+        scale*(j<5?8+j:3),scale*(j<5?2+j*.5:1.25),-a,0,tau);c.fill()
     }
   }
   old.atmosphere(c,s.crisis?.type,px,pz,w,h,scale*342);
@@ -299,10 +305,29 @@ function overlayWorld(s,me,t,input){
 function particles(e,d,me){
   const {type,x,y:z}=e;
   c.globalAlpha=Math.max(0,1-d*1.24);
-  if(type==='hit'||type==='kill'||type==='hurt'){
-    const hurt=type==='hurt',color=hurt?'#ff6c54':type==='hit'?'#ffdf9c':'#ff914c';
-    const [a,b]=project(x,z,43+55*d);
-    if((e.by===me.id||hurt&&e.target===me.id)&&e.amount&&d<.64)label((hurt?'−':'')+e.amount,a+9,b,color,13);
+  if(type==='hit'||type==='kill'||type==='hurt'||type==='deflect'){
+    const hurt=type==='hurt',dead=type==='kill',blocked=type==='deflect';
+    if(hurt?e.target!==me.id:e.by!==me.id||e.remote)return;
+    const color=hurt?'#ff6c54':blocked?'#92e7ff':e.weak?'#ffcf59':dead?'#ff5b3e':'#fff5dc';
+    const [u,v]=project(x,z,e.h||40);
+    const ttl=dead?.252:.165;
+    if(!hurt&&d<ttl){
+      const f=1-d/ttl,r=(dead?7:5)+(motion?f*5:0),len=(dead?6:4)+f*2;
+      c.globalAlpha=Math.min(1,2.7*f);
+      c.beginPath();
+      for(const dx of [-1,1])for(const dy of [-1,1]){
+        c.moveTo(u+dx*r,v+dy*r);
+        c.lineTo(u+dx*(r+len),v+dy*(r+len));
+      }
+      c.strokeStyle='#100a09aa';c.lineWidth=dead?4.3:3.6;c.stroke();
+      c.strokeStyle=color;c.lineWidth=dead?2.7:1.65;c.stroke();
+    }
+    if((e.amount||blocked)&&d<.56){
+      const lift=motion?1-Math.exp(-d*7.7):.46;
+      c.globalAlpha=clamp((.56-d)*3.8,0,1);
+      const size=(dead||e.weak?16:13)+(motion?4*Math.max(0,1-d*9):0);
+      label(blocked?'格挡':(hurt?'−':'')+e.amount,u+(e.id%3-1)*14*lift+16,v-14-37*lift,color,size);
+    }
   }else if(type==='interrupt'){
     const [a,b]=project(x,z,84+38*d);
     label('打断',a,b,'#94ffcf',13)
@@ -342,7 +367,7 @@ function render(s,id,t,dt,preview){
       flare.intensity=(motion?(shot.heavy?3000:1800):480)*(1-(s.t-shot.t)/.12)
     }
   }
-  actors.update(s,id,t,dt);gear.update(s,motion?t*.001:0,preview);
+  actors.update(s,id,t,dt,motion,camera);gear.update(s,motion?t*.001:0,preview);
   ordnance.update(s,dt,motion);
   if(!preview){
     const lite=preset==='fast'||(preset==='auto'&&(low||factor<.95));
@@ -442,6 +467,17 @@ function draw(s,id,t,input){
     if(lord){
       cx+=clamp(lord.x-me.x,-240,240)*.22*fight;
       cz+=clamp(lord.y-me.y,-185,185)*.2*fight;
+    }
+    if(recoil&&motion){
+      const age=Math.max(0,t-recoil.born)*.001;
+      if(age>.22)recoil=null;
+      else {
+        // A single, bounded kick, followed by spring return. No aim drift
+        // from accumulating shots and no pause to the LAN clock.
+        const k=Math.sin(age*39+.24)*Math.exp(-age*19)*recoil.weight*recoil.weight;
+        cx-=recoil.x*k*2.6/scale;
+        cz-=(recoil.z*2.6-1.1)*k/scale;
+      }
     }
     if(motion){cx+=shake*Math.sin(t*.087);cz+=shake*Math.cos(t*.124)}
     shake=Math.max(0,shake-dt*37);red=Math.max(0,red-dt*3.5);

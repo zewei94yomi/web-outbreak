@@ -32,7 +32,7 @@
     suppressor:mod('消音器','射击噪声 −70% · 射程 −5%','barrel',2,220,125),
     drum:mod('加长弹匣','容量 +50% · 需另行补弹','mag',3,310,180),
     quick:mod('高速供弹器','射速 +18%','mag',2,260,145),
-    ammo:supply('通用弹盒','补充当前携带枪械半匣，未带枪时补两匣职业枪备弹',80,40),
+    ammo:supply('通用弹盒','给指定枪械补半匣，或补充两匣职业枪备弹',80,40),
     aid:supply('止血包','使用后恢复 50 点生命',55,28),
     plates:supply('防弹插板','使用后增加 35 点护甲，上限 75',70,35),
     chip:valuable('军用芯片','港口中继站遗失的通讯元件，带回出售',2,215),
@@ -195,14 +195,45 @@
   function spawn(p){
     if(!p.raid)p.raid={bag:[],gun:null,status:'live',bleed:0,lost:0};
   }
-  function equip(p,item){
+  function equip(p,item,draw=true){
     p.raid.gun=item?.id||null;
     p.rounds=item?.rounds||0;
     p.special=p.rounds?item.key:null;
-    p.equipped=!!p.special;
+    p.equipped=draw&&!!p.special;
     p.cooldown=Math.max(.18,p.cooldown);
   }
   const carried=p=>p.raid?.bag.find(v=>v.id===p.raid.gun);
+  // The class magazine and the selected field gun are independent. A
+  // holstered gun still has an ID and ammunition but isn't the firing gun.
+  // Use the same decision for simulation objects and client snapshots.
+  function ammoTarget(p){
+    const gun=carried(p);
+    if(gun&&(!gun.rounds||(p.equipped??(p.weapon===gun.key))))return gun.id;
+    return 'primary';
+  }
+  function canReload(p){
+    if(!p?.hp||!p.connected||p.mounted||p.raid?.status!=='live')return false;
+    const box=p.raid.bag.some(v=>v.key==='ammo');
+    if(ammoTarget(p)!=='primary'){
+      const gun=carried(p);
+      if(box)return gun.rounds<stats(gun).mag;
+      if(gun.rounds)return false;
+      // A spent field gun with no box leaves the class gun in hand.
+    }
+    return !p.reload&&(p.primaryAmmo??p.ammo)<(p.primaryMag??p.mag)&&(p.reserve>0||box);
+  }
+  function reload(g,p){
+    if(!canReload(p))return;
+    const target=ammoTarget(p);
+    const box=p.raid.bag.find(v=>v.key==='ammo');
+    if(box&&(target!=='primary'||!p.reserve)){
+      // Ignore duplicate quick-reload packets in the same simulation tick.
+      if(p.raid.lastRefill===g.t)return;
+      p.raid.lastRefill=g.t;
+      act(g,p,{action:'use',id:box.id,target});
+      if(target==='primary')p.control.reload=true;
+    }else p.control.reload=true;
+  }
   function deploy(g,p,link){
     if(g.mode!=='raid')return;
     spawn(p);
@@ -231,12 +262,28 @@
     if(!p?.hp||!p.connected||s.phase!=='playing'||!s.raidDrops)return [];
     return s.raidDrops.filter(d=>inside(p,d));
   }
+  // The HUD and host pack the most valuable items that fit first. Deliberately
+  // dropped gear is selectable by hand, but a sweep must not take it back.
+  function quickList(s,p){
+    if(p?.raid?.status!=='live')return [];
+    let free=capacity-used(p.raid.bag);
+    if(free<=0)return [];
+    return nearby(s,p).filter(d=>d.droppedBy!==p.id&&items[d.item.key].size<=free)
+      .sort((a,b)=>value(b.item)-value(a.item)||items[b.item.key].tier-items[a.item.key].tier)
+      .filter(d=>{
+        const size=items[d.item.key].size;
+        if(size>free)return false;
+        free-=size;
+        return true;
+      });
+  }
   function notify(g,p,text,all=false){
     Object.assign(g._event('raid',p,p.id),{text,all});
   }
-  function drop(g,pos,item){
+  function drop(g,pos,item,owner){
     const n=++g.raidSerial;
     const d={id:'d'+n,x:pos.x,y:pos.y,item};
+    if(owner)d.droppedBy=owner.id;
     // Spread a pile across visible ground without placing items beyond a wall.
     for(let i=0;i<8;i++){
       const a=n*2.4+i*Math.PI/4;
@@ -250,7 +297,7 @@
   }
   const pick=(g,list)=>list[Math.min(list.length-1,Math.floor(g.random()*list.length))];
   const mods=['scope','reflex','brake','suppressor','drum','quick'];
-  function consume(g,p,item){
+  function consume(g,p,item,target){
     if(item.key==='aid'){
       if(p.hp>=p.maxHp)return false;
       g.heal(p,50,p.id);
@@ -258,36 +305,68 @@
       if(p.plates>=75)return false;
       p.plates=Math.min(p.plates+35,75);
     }else if(item.key==='ammo'){
-      const gun=carried(p);
-      if(gun){
+      if(target!=='primary'){
+        // Never redirect a stale ID to another gun, even of the same model.
+        const gun=p.raid.bag.find(v=>v.id===target&&items[v.key].type==='gun');
+        if(!gun)return false;
         const max=stats(gun).mag;
         if(gun.rounds>=max)return false;
+        const draw=p.equipped||gun.rounds===0;
         gun.rounds=Math.min(max,gun.rounds+Math.ceil(max/2));
-        equip(p,gun);
+        if(gun.id===p.raid.gun)equip(p,gun,draw);
       }else{
         if(p.reserve>=p.capacity)return false;
         p.reserve=Math.min(p.reserve+2*p.mag,p.capacity);
+        if(!p.ammo&&!p.reload)p.reload=p.reloadMax;
       }
     }else return false;
     return true;
   }
+  function receive(p,item){
+    const gun=carried(p);
+    p.raid.bag.push(item);
+    if(items[item.key].type==='gun'&&(!gun||(!gun.rounds&&item.rounds)))equip(p,item);
+  }
   function act(g,p,cmd){
     if(g.mode!=='raid'||!p.raid||p.raid.status!=='live'||!p.hp||!p.connected||
-      g.phase!=='playing'||!cmd||typeof cmd.id!=='string')return;
+      g.phase!=='playing'||!cmd||typeof cmd!=='object')return;
+    if(cmd.action==='takeAll'){
+      const list=quickList(g,p);
+      if(!list.length)return notify(g,p,'没有可直接收取的物品');
+      // Remove in place: other squads hold this same ground array.
+      for(const d of list){
+        g.raidDrops.splice(g.raidDrops.indexOf(d),1);
+        receive(p,d.item);
+      }
+      return notify(g,p,'已收取 '+list.length+' 件 · 背包 '+used(p.raid.bag)+' / '+capacity);
+    }
+    if(typeof cmd.id!=='string')return;
     if(cmd.action==='extract'&&g.port){
       const port=node?require('./port-raid.js'):globalThis.PortRaid;
       return port.extract(g,p,cmd.id);
     }
-    if(!['take','use','equip','drop'].includes(cmd.action))return;
+    if(!['take','exchange','use','equip','drop'].includes(cmd.action))return;
     const r=p.raid,bag=r.bag;
-    if(cmd.action==='take'){
+    if(cmd.action==='take'||cmd.action==='exchange'){
       const i=g.raidDrops.findIndex(d=>d.id===cmd.id&&inside(p,d));
-      if(i<0)return;
-      const item=g.raidDrops[i].item,def=items[item.key];
-      if(used(bag)+def.size>capacity)return notify(g,p,'背包已满，丢弃物品腾出空间');
+      if(i<0)return notify(g,p,'物品已被取走或不在拾取范围');
+      const d=g.raidDrops[i],item=d.item,def=items[item.key];
+      if(cmd.action==='exchange'){
+        const j=bag.findIndex(v=>v.id===cmd.out);
+        if(j<0)return;
+        const out=bag[j];
+        if(used(bag)-items[out.key].size+def.size>capacity)return notify(g,p,'换下这件物品后空间仍然不足');
+        // Commit both sides together. A new pickup ID prevents a competing
+        // packet from silently taking the item that just replaced its target.
+        g.raidDrops[i]={id:'d'+ ++g.raidSerial,x:d.x,y:d.y,item:out,droppedBy:p.id};
+        bag[j]=item;
+        if(out.id===r.gun)equip(p,def.type==='gun'?item:null,p.equipped||!out.rounds);
+        else if(def.type==='gun'&&(!r.gun||(!p.rounds&&item.rounds)))equip(p,item);
+        return notify(g,p,items[out.key].name+' 已换成 '+def.name);
+      }
+      if(used(bag)+def.size>capacity)return notify(g,p,'背包空间不足，可选一件物品交换');
       g.raidDrops.splice(i,1);
-      bag.push(item);
-      if(def.type==='gun'&&!r.gun)equip(p,item);
+      receive(p,item);
       return notify(g,p,'拾取 '+def.name);
     }
     const j=bag.findIndex(v=>v.id===cmd.id);
@@ -302,23 +381,32 @@
     }
     if(cmd.action==='use'){
       if(def.type!=='supply')return;
-      if(!consume(g,p,item))return notify(g,p,'当前无需补给');
+      const target=cmd.target===undefined?ammoTarget(p):cmd.target;
+      if(!consume(g,p,item,target))return notify(g,p,'当前无需补给或目标已变更');
+      if(item.key==='ammo'){
+        bag.splice(j,1);
+        const gun=bag.find(v=>v.id===target);
+        return notify(g,p,gun?items[gun.key].name+' · '+gun.rounds+' / '+stats(gun).mag+' 发':
+          '职业枪备弹 · '+p.reserve+' / '+p.capacity);
+      }
     }else{
       if(item.id===r.gun)equip(p,null);
-      drop(g,p,item);
+      drop(g,p,item,p);
     }
     bag.splice(j,1);
     notify(g,p,(cmd.action==='use'?'已使用 ':'已放下 ')+def.name);
   }
+  function canReceive(q,gun){
+    return !!(q?.hp&&q.connected&&q.raid?.status==='live'&&gun&&used(q.raid.bag)+items[gun.key].size<=capacity);
+  }
   function pass(g,p,q){
     const gun=carried(p);
-    if(!q.raid||!gun||q.raid.gun||used(q.raid.bag)+items[gun.key].size>capacity){
+    if(!canReceive(q,gun)){
       notify(g,p,'对方没有空位，可丢下枪械让队友拾取');
       return false;
     }
     p.raid.bag.splice(p.raid.bag.indexOf(gun),1);
-    q.raid.bag.push(gun);
-    equip(q,gun);equip(p,null);
+    receive(q,gun);equip(p,null);
     return true;
   }
   function cache(g,p,box){
@@ -422,9 +510,10 @@
   }
   function snapshot(g){
     if(g.mode!=='raid')return;
-    return {raidDrops:g.raidDrops.map(d=>({...d,item:copy(d.item)}))};
+    return {raidDrops:g.raidDrops.map(({id,x,y,item,droppedBy})=>({id,x,y,item:copy(item),
+      ...(droppedBy!==undefined&&g.players.some(p=>p.id===droppedBy)?{droppedBy}:{})}))};
   }
   const api={items,guns,slots,capacity,radius,bleedTime,fresh,normalize,stats,value,refill,used,trade,canJoin,
-    reset,deploy,spawn,nearby,act,pass,carried,cache,chest,kill,lose,tick,settle,player,snapshot};
+    reset,deploy,spawn,nearby,quickList,ammoTarget,canReload,reload,act,canReceive,pass,carried,cache,chest,kill,lose,tick,settle,player,snapshot};
   if(node)module.exports=api;else globalThis.Raid=api;
 })();

@@ -210,6 +210,67 @@ async function rivalTeams(t){
   return {...f,a,b,g,h,p:g.players[0],q:h.players[0]};
 }
 
+test('duelling LAN exchanges leave one physical replacement, protected from replay and the owner’s sweep',async t=>{
+  const {a,b,g,h,p,q}=await rivalTeams(t);
+  move(p,T.zones[1]);move(q,p,25);p.inv=q.inv=30;
+  const item={id:'r'+ ++g.raidSerial,key:'lynx',rounds:7,mods:['drum','scope']};
+  const id='d'+ ++g.raidSerial;
+  g.raidDrops.push({id,x:p.x,y:p.y,item});
+  const pair=[[a,p],[b,q]];
+  await Promise.all(pair.map(([c])=>c.state(s=>s.raidDrops.some(d=>d.id===id))));
+  const original=pair.map(([,v])=>v.raid.gun);
+  for(const [c,v] of pair)c.send('input',{raid:{action:'exchange',id,out:v.raid.gun}});
+  const views=await Promise.all(pair.map(([c])=>c.state(s=>s.raidDrops.length===1&&s.raidDrops[0].id!==id)));
+  const winner=pair.findIndex(([,v])=>v.raid.gun===item.id);
+  assert(winner>=0);
+  const [owner,first]=pair[winner],[other,second]=pair[1-winner];
+  assert.equal(first.rounds,7);assert.deepEqual(Raid.carried(first).mods,['drum','scope']);
+  assert.equal(second.raid.gun,original[1-winner]);
+  assert.equal(g.raidDrops,h.raidDrops);assert.equal(g.raidDrops[0].item.id,original[winner]);
+  assert.equal(views[winner].raidDrops[0].droppedBy,first.id);
+  assert(!('droppedBy' in views[1-winner].raidDrops[0]));
+  owner.send('input',{raid:{action:'takeAll'}});
+  other.send('input',{raid:{action:'take',id}});
+  await Promise.all(pair.map(([c],i)=>c.state(s=>s.t>views[i].t+.16)));
+  assert.equal(g.raidDrops.length,1);
+  other.send('input',{raid:{action:'takeAll'}});
+  await other.state(s=>!s.raidDrops.length&&s.players[0].raid.bag.length===3);
+  assert.equal(second.raid.gun,original[1-winner]);
+  assert.equal(g.raidDrops.length,0);assert.equal(h.raidDrops.length,0);
+  const guns=[p,q].flatMap(v=>v.raid.bag.filter(i=>i.key==='lynx').map(i=>i.id));
+  assert.deepEqual(guns.sort(),[...original,item.id].sort());
+});
+
+test('LAN squad hands off an empty gun, uses a selected box and R independently, and banks both copies',async t=>{
+  const {game:g,connect,stored}=await fixture(t);
+  const a=await connect(),b=await connect();
+  await a.trade({action:'fit',id:'w1',mod:'w4'});
+  await b.trade({action:'load',id:'w5'});
+  const stock=await b.trade({action:'buy',key:'ammo'});
+  await b.trade({action:'load',id:stock.stash.at(-1).id});
+  await launch(a,b);quiet(g);
+  const [p,q]=g.players;
+  move(q,p,45);p.inv=q.inv=30;
+  const empty=Raid.carried(p),current=Raid.carried(q);
+  p.rounds=empty.rounds=1;q.rounds=current.rounds=3;
+  a.send('input',{fire:true,ax:1,assist:false});
+  await a.state(s=>s.players[0].rounds===0);
+  a.send('input',{pass:true});
+  const received=await b.state(s=>s.players[1].raid.bag.some(v=>v.id===empty.id));
+  assert.equal(received.players[1].raid.gun,current.id);assert.equal(q.rounds,3);
+  const box=q.raid.bag.find(v=>v.key==='ammo');
+  for(let i=0;i<2;i++)b.send('input',{raid:{action:'use',id:box.id,target:empty.id}});
+  b.send('input',{reload:true});
+  const ready=await b.state(s=>s.players[1].rounds===21);
+  const bag=ready.players[1].raid.bag;
+  assert.equal(bag.find(v=>v.id===empty.id).rounds,18);assert(!bag.some(v=>v.key==='ammo'));
+  extract(g,q,2);
+  await b.state(s=>s.phase==='won');
+  const guns=stored(b.key).raid.stash.filter(v=>v.key==='lynx');
+  assert.deepEqual(guns.map(v=>[v.rounds,v.mods]),[[21,[]],[18,['brake']]]);
+  assert(!stored(a.key).raid.stash.some(v=>v.key==='lynx'));
+});
+
 test('two LAN teams share a physical crate, cannot duplicate or see bags, and can contest and transfer the port',async t=>{
   const {a,b,g,h,p,q,stored}=await rivalTeams(t);
   const other=await b.state(s=>s.port?.squads===2);

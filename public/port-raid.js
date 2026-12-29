@@ -30,7 +30,7 @@
   }
   // Keep the local event id monotonic for each client. Only broadcast world
   // effects at visible positions, never squad orders or inventory updates.
-  const publicFx=new Set(['shot','dash','blast','alarm','windup','interrupt',
+  const publicFx=new Set(['shot','hit','kill','deflect','dash','blast','alarm','windup','interrupt',
     'pounce','mender','frenzy','repulse','strike']);
   function relay(g,peers){
     const previous=g.relayed;

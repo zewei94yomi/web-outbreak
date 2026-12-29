@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="raid.css">
 <link rel="stylesheet" href="explore.css">
 <link rel="stylesheet" href="online.css">
+<link rel="stylesheet" href="lineup.css">
 </head>
 <body>
 <svg aria-hidden="true" class="sheet" xmlns="http://www.w3.org/2000/svg">
@@ -193,7 +194,11 @@
       <footer id="readyStrip">
         <div class="operator">
           <div class="role-heading">
-            <strong>选择干员</strong><span id="weapon"></span>
+            <strong>选择干员</strong>
+            <button type="button" id="inspect" aria-label="作战图鉴 · 检视干员、感染者与首领" aria-haspopup="dialog" title="作战图鉴">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 1 10 5.5v11L12 23 2 17.5v-11Zm0 22V12L2 6.5M12 12l10-5.5"/></svg>图鉴
+            </button>
+            <span id="weapon"></span>
             <label class="name"><input id="nickname" aria-label="幸存者代号" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入代号" maxlength="12"><svg class="icon"><use href="#i-pen"/></svg></label>
           </div>
           <div id="roles" role="group" aria-label="选择职业"></div>
@@ -413,7 +418,9 @@
     <div id="guide" hidden>
       <p class="goal">搜救、车队要赶在倒计时结束前推进。围城要白天建设、夜里守住核心。</p>
       <dl>
-        <dt>搜打撤</dt><dd>在仓库选择带入物品，附加瞄具、枪口、弹匣，或在交易站买卖。出战时立即移出仓库。没带枪也有职业武器。进仓按 C 搜索，L 快捡，B / I 打开背包，手机点对应按钮。</dd>
+        <dt>搜打撤</dt><dd>在仓库选择带入物品，附加瞄具、枪口、弹匣，或在交易站买卖。出战时立即移出仓库。没带枪也有职业武器。进仓按 C 搜索，B / I 打开背包。</dd>
+        <dt>拾取</dt><dd>点附近物资或按 L 拾取，点序号、在物资条上滚动或按 [ ] 切换目标。K 优先收取放得下的高价值物资，跳过自己放下的物品。装不下时可选一件物品交换。</dd>
+        <dt>整理</dt><dd>在背包里点放下，或右键物品、选中后按 Delete。每次只放一件。每把枪独立保存弹数和配件。点弹药盒可指定补给哪把枪，给携行枪补半匣或给职业枪补两匣备弹。</dd>
         <dt>风险</dt><dd>倒地后有 20 秒抢救。阵亡、放弃行动会掉落随身物品，队友可以捡回。短暂掉线请从原页面重连。职业基础装备与战员成长不受损失。</dd>
         <dt>军械库</dt><dd>四区自由探索。西北风险最低，东南更危险且有高价战利品。中央首领可绕开。注意限时补给和敌队，物资先到先得。</dd>
         <dt>撤回</dt><dd>开局即可撤离。M 打开地图选目的地，N 切换撤离点。在圈内按 T 或点呼叫，敌队进圈会打断 8 秒倒数。只有离开瞬间在圈内的生还者能带回装备。一队离开不影响其他队。</dd>
@@ -427,7 +434,7 @@
         <dt>科技</dt><dd>无尽围城中点「科技」或按 N。选择研发项目，查看效果后确认。研究点全队共享，守过一夜获得 2 点，搜警报箱可得 1 点，每天最多两次。全部研发完毕后，警报箱改为奖励建材。</dd>
         <dt>存档</dt><dd>无尽围城建好核心后自动保存。队长可从菜单进入「据点存档」，保存并让全队回到首页。下次在同一主机点「继续存档」，也可输入存档码。队友用原代号归队，点「接管」可换到未占用的原角色。若夜间失守，可选择白天备份。单人离线存档在当前浏览器。</dd>
         <dt>搜刮</dt><dd>从仓库南门进入，靠近箱子点击搜刮或按 C。搜刮期间不能开火，离开会中断。不同箱子侧重弹药、医疗或零件。红箱会招来疾行者，留人守门。</dd>
-        <dt>背包</dt><dd>点左上角武器名或按 B。X 切枪，H 急救。靠近队友按 G 递急救包，J 递特殊武器。职业枪打空后用手枪自卫。特殊武器换下时会留在箱里。</dd>
+        <dt>背包</dt><dd>点左上角武器名或按 B。X 切枪，H 急救。靠近队友按 G 递急救包，J 递特殊武器。职业枪打空后用手枪自卫。搜打撤中携行枪打空后，有弹药盒时按 R 或点弹量即可补弹并切回。</dd>
         <dt>零件</dt><dd>全队共享 12 个零件位。在背包里选择补给。Z 花 1 件为职业枪补 2 匣，Y 在隘口防线圈内花 2 件修复 35 点耐久，U 花 3 件呼叫空袭。铁壁围城的建材与零件分开计算。</dd>
         <dt>技能</dt><dd>E 发动职业技能。V 使用战术。突击手用燃烧弹链压制，重装兵震退尸群，医护兵放诱饵吸引敌人，工程师用电弧陷阱封路。</dd>
         <dt>变种</dt><dd>橙色殉爆者靠近时撤出爆炸圈。横向躲开红色突袭者的扑击。紫色号令者会让周围感染者狂热。破城者会投石砸毁工事，按 Q 标记可打断蓄力，重装兵的防护力场能保护工事。</dd>
@@ -581,6 +588,7 @@
 <script src="raid-model.js"></script>
 <script src="raid-ui.js"></script>
 <script src="dock.js"></script>
+<script src="lineup.js"></script>
 <script src="explore-ui.js"></script>
 <script src="room.js"></script>
 <script src="online.js"></script>

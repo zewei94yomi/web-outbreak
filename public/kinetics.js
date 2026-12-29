@@ -83,7 +83,10 @@ const fragmentShader=`
       vec3 n=texture2D(noiseMap,uv+vec2(-age*.08,-age*.19)).rgb;
       float split=texture2D(noiseMap,uv*1.73+n.rr*.21+age*.05).b;
       float density=1.-r2+(n.r-.5)*1.46+(n.g-.5)*.49+.22*(split-.66);
-      if(kind>5.5){
+      if(kind>6.5){
+        a=1.-smoothstep(.34,.92,r2+n.g*.19);
+        color+=vec3(.44,.13,.08)*smoothstep(.32,1.,1.-length(p-vec2(.16,.36))*2.);
+      }else if(kind>5.5){
         a=smoothstep(.12,.81,density)*(.53+.45*n.g);
       }else{
         a=smoothstep(.18,.93,density)*(.32+.65*n.g);
@@ -181,11 +184,11 @@ function batch(T,scene,map,count,dust){
 
 window.createKinetics=function(T,scene,port){
   const map=turbulence(T);
-  const dust=batch(T,scene,map,145,true),light=batch(T,scene,map,1152,false);
+  const dust=batch(T,scene,map,338,true),light=batch(T,scene,map,1152,false);
   const glow=port.glow;
   const amber=0xff8b20,hot=0xff5111,white=0xffedc2,cyan=0x53defd;
   const lengths={assault:36,medic:29,engineer:43,guard:33,turret:41,saw:47,rail:48,frag:36,pistol:19};
-  const lifetimes={boost:.91,tactic:.8,dash:.65,hit:.31,kill:.52,shot:.38,strike:1.95,blast:1.5};
+  const lifetimes={boost:.91,tactic:.8,dash:.65,hit:.38,kill:.61,deflect:.44,shot:.38,strike:1.95,blast:1.5};
   const queue=[];
   let floor,anim=true,lite=false,clock=0;
   function event(e){
@@ -246,9 +249,9 @@ window.createKinetics=function(T,scene,port){
     const boost=p?.boost>0,burn=e.ember||p?.burst>0;
     const hue=burn?hot:rail?cyan:turret?0x70ffda:boost?amber:0xffb14f;
     const lengthGun=e.heavy?58:e.pistol?19:lengths[special||weapon]||35;
-    const r=min(lengthGun,.87*length),offset=turret||e.heavy?0:3;
-    const x0=x+u*r-v*offset,z0=z+v*r+u*offset,y0=floor(x,z)+(turret?35:41);
-    const Y=floor(X,Z)+28;
+    const r=min(lengthGun*1.10,.87*length),offset=turret||e.heavy?0:3;
+    const x0=x+u*r-v*offset,z0=z+v*r+u*offset,y0=floor(x,z)+(turret?35:46);
+    const Y=floor(X,Z)+(e.h||33);
     const fade=fall(t/(rail?.205:heavy||burn?.16:.125));
     const power=anim?1:.56;
     if(fade>0){
@@ -285,13 +288,42 @@ window.createKinetics=function(T,scene,port){
   }
 
   function impact(e,t,key){
-    if(!anim||t>.48)return;
-    const kill=e.type==='kill';
-    const {x,y:z}=e,y=floor(x,z);
-    const c=kill?0xff6531:0xff9c44;
-    sparks(x,y+26,z,y,t,key,kill?10:4,kill?126:81,c);
-    if(t<.115)flash(x,y+27,z,kill?26:16,c,.71*fall(t/.115));
-    if(kill&&!lite)cloud(x+16*t,y+18+38*t,z,17+t*39,0x4b2b24,.58*fall(t/.48),t,rand(key));
+    const kill=e.type==='kill',blocked=e.type==='deflect';
+    const {x,y:z,dir=0}=e,y=floor(x,z),h=e.h||32;
+    const force=min(2,e.force||1),u=cos(dir),v=sin(dir);
+    const c=blocked?0x83dfff:e.weak?0xffdd76:kill?0xff592d:0xffad55;
+    if(t<.105)flash(x-u*8,y+h,z-v*8,(kill?29:17)+7*force,c,(anim?1.08:.43)*fall(t/.105));
+    if(!anim)return;
+    // Sparks fly back off armour. A penetrating round throws a fan of
+    // droplets out the far side, with independent drag, lift and gravity.
+    if(blocked||e.weak){
+      sparks(x-u*12,y+h,z-v*12,y,t,key,blocked?13:8,175,c,2.22,dir+pi);
+      if(blocked)return;
+    }
+    const n=(lite?4:7)+(kill?4:0),s=force*.55+.56;
+    if(t<.21)sparks(x,y+h,z,y,t,key+21,kill?6:3,102*s,c,1.51,dir);
+    const travel=(1-exp(-5*t))*s,fade=fall(t/(kill?.58:.38));
+    const drift=11+travel*29;
+    cloud(x+drift*u,y+h+15*t-50*t*t,z+drift*v,(10+travel*17)*(kill?1.32:1),
+      kill?0x761121:0x951f21,.93*fade,t,rand(key));
+    for(let i=0;i<n;i++){
+      const j=key+i*13,spread=(rand(j+1)-.5)*1.79;
+      const a=dir+spread+(i===0?pi:0),range=18+rand(j+4)*56;
+      const distance=8+travel*range,vy=rand(j+3)*112-47;
+      const X=x+cos(a)*distance,Z=z+sin(a)*distance,H=h+vy*t-356*t*t;
+      const radius=.95+rand(j+2)*1.4;
+      if(H<=0){
+        if(!lite&&kill)dust(6,X,y+.93,Z,0,radius*2.5,radius*1.44,-a,0x591021,.9*fade,0,rand(j));
+        continue;
+      }
+      const rx=cos(a),ry=-sin(a)*.68+(vy-712*t)*.006;
+      dust(7,X,y+H,Z,0,radius*(1+3.2*exp(-10*t)),radius*.82,Math.atan2(ry,rx),
+        i%3?0x71101a:0xca3326,min(1,fade*1.8),0,rand(j));
+    }
+    if(kill&&!lite&&t>.32){
+      const d=t-.32;
+      cloud(x+24*u,y+4+d*22,z+24*v,14+64*d,0xb3997e,.54*fall(d/.29),d,rand(key+12));
+    }
   }
 
   function explosion(e,t,key,life){
@@ -478,7 +510,7 @@ window.createKinetics=function(T,scene,port){
       if(me&&e.type!=='shot'&&(Math.abs(e.x-me.x)>1170||Math.abs(e.y-me.y)>930))continue;
       switch(e.type){
         case 'shot':tracer(e,t,seed,s);break;
-        case 'hit':case 'kill':
+        case 'hit':case 'kill':case 'deflect':
           if(impacts++<(lite?12:27))impact(e,t,seed);
           break;
         case 'strike':case 'blast':
