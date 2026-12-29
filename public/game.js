@@ -74,9 +74,29 @@
   const component = x => Number.isFinite(x) ? clamp(x, -1, 1) : 0;
   const decay = (v, dt) => v <= dt + 1e-8 ? 0 : v - dt;
   const active = p => p.connected && p.hp > 0;
-  // Heights and impulse describe the visible impact only. Combat stats, aim,
-  // AI and collision all continue to use the authoritative ground position.
-  const impactHeight=z=>z.vessel?14:z.type==='boss'?69:z.type==='tank'?47:z.type==='fast'?22:z.squad?43:34;
+  // Only the host resolves a body part. An input is a preference, never a
+  // client-supplied hit, damage value or instruction to target another player.
+  const zones={
+    normal:{head:47,body:34,legs:10},fast:{head:31,body:22,legs:8},
+    spitter:{head:51,body:34,legs:11},tank:{head:61,body:47,legs:15},
+    boss:{head:94,body:69,legs:22},crawl:{head:14,body:10,legs:5}
+  };
+  const zoneOf=value=>value==='head'||value==='legs'?value:'body';
+  function impactHeight(z,zone='body'){
+    if(z.vessel)return 14;
+    if(z.squad||!z.type)return 43;
+    const part=zoneOf(zone);
+    const h=(zones[z.type]||zones.normal)[part];
+    const low=zones.crawl[part]*(z.type==='tank'?1.4:1);
+    const drop=z.crawl?1:z.kneel?.47+.53*clamp((.32-z.kneel)/.32,0,1):0;
+    return coord(h+(low-h)*drop+(z.lift||0));
+  }
+  function shotZone(p,target){
+    const u=p.control;
+    if(p.mounted||p.equipped&&p.special==='frag'||target?.squad||target?.vessel||
+      u.zoneTarget!=null&&u.zoneTarget!==target?.id)return 'body';
+    return zoneOf(u.zone);
+  }
   const elite = z => z.type === 'boss' || z.type === 'spitter' || z.type === 'tank';
   function reach(a, b, range) {
     // Firing downhill extends the effective range by up to 20%.
@@ -127,7 +147,7 @@
   }
 
   function control() {
-    return { mx: 0, my: 0, ax: 0, ay: 0, fire: false, assist: true, reload: false, dash: null, skill: false, ping: null, action: null, tactic:false };
+    return { mx: 0, my: 0, ax: 0, ay: 0, zone:'body', zoneTarget:null, fire: false, assist: true, reload: false, dash: null, skill: false, ping: null, action: null, tactic:false };
   }
 
   function survivor(id, name, slot, role, connected = true) {
@@ -319,6 +339,8 @@
       u.my = my / speed;
       u.ax = component(data.ax);
       u.ay = component(data.ay);
+      u.zone = zoneOf(data.zone);
+      u.zoneTarget = Number.isSafeInteger(data.zoneTarget) ? data.zoneTarget : null;
       u.fire = data.fire === true;
       u.assist = data.assist === true || (data.assist === undefined && !u.ax && !u.ay);
       if (this.phase === 'break' && this.choices.includes(data.vote) && p.vote !== data.vote) {
@@ -676,10 +698,11 @@
 
     _impact(type,z,p,amount,shot) {
       const e=this._event(type,z,p.id,z.id);
-      const origin=shot||p;
+      const origin=shot?.type==='shot'&&shot.weapon!=='turret'?p:shot||p;
       e.amount=amount;
       e.dir=round(Math.atan2(z.y-origin.y,z.x-origin.x));
-      e.h=impactHeight(z);
+      e.zone=shot?.target===z.id?zoneOf(shot?.zone):'body';
+      e.h=impactHeight(z,e.zone);
       e.force=type==='deflect'?.28:shot?.force||.78;
       if(z.lord&&amount)e.weak=true;
       return e;
@@ -687,6 +710,12 @@
 
     _damage(z, p, amount, shot=null) {
       const marked = this._marked(z);
+      // Only the primary target of a shot gets precision damage. Splash,
+      // pellets off the centre line and secondary pierces remain torso hits.
+      const zone=shot?.target===z.id&&!z.vessel?zoneOf(shot?.zone):'body';
+      if(zone==='head'){
+        amount=z.type==='boss'||z.type==='tank'?Math.ceil(amount*1.5):Math.max(3,amount*2);
+      }
       if (this.upgrades.includes('hollow') && elite(z)) amount++;
       if (marked) amount *= 2;
       if(z.lord||z.vessel){
@@ -702,6 +731,13 @@
         amount=Math.min(amount,Math.max(0,z.hp-Math.floor(z.maxHp/2)));
         if(!amount)return;
       }
+      const leg=zone==='legs'&&z.type!=='boss'&&!z.crawl&&!z.kneel;
+      if(zone==='legs'){
+        amount=Math.max(1,Math.floor(amount*.5));
+        // Leave a newly disabled target alive even if it had one HP. The
+        // next shot can finish it. Armour requires a second light hit.
+        if(leg)amount=Math.min(amount,z.hp-1);
+      }
       z.hp -= amount;
       if(p.run&&marked&&elite(z)&&p.skillCd>0&&this.t>=(p.run.nextReturn||0)){
         const rank=Career.rank(p,'bore');
@@ -710,7 +746,18 @@
           p.run.nextReturn=this.t+1.5;
         }
       }
-      this._impact(z.hp > 0 ? 'hit' : 'kill',z,p,amount,shot);
+      const hit=this._impact(z.hp > 0 ? 'hit' : 'kill',z,p,amount,shot);
+      if(leg){
+        if(z.type!=='tank'||z.legHit||shot.force>=1.45){
+          hit.cripple=true;
+          z.kneel=.72;
+          z.legHit=false;
+          z.flank=0;
+          z.corner=null;
+          Abilities?.disrupt(this,z,p.id);
+        }else z.legHit=true;
+      }
+      if((shot?.buckshot||z.air&&z.hp<=0)&&!z.vessel&&z.type!=='boss')Encounters.launch(this,p,z,hit);
       // Recent damage, a fire-rate boost, cover or a live focus mark can earn
       // one assist per ally per kill, even when a head-on shot kills instantly.
       z.contributors ??= new Map();
@@ -747,11 +794,16 @@
         if(!manual&&(z.lord||z.vessel)&&!Bosses.canHit(this,z,origin))continue;
         const dx = z.x - origin.x, dy = z.y - origin.y, d = Math.hypot(dx, dy);
         if (d > range * 1.2 || d > reach(origin, z, range)) continue;
+        const zone=origin.control?shotZone(origin,z):'body';
+        // Leg sweeps go to the next standing threat while the wounded fall.
+        // A deliberate manual shot always allows a follow-up.
+        if(!manual&&zone==='legs'&&z.kneel)continue;
+        const accuracy=(zone==='head'?.56:zone==='legs'?.8:1)*(z.crawl?.77:1);
         if (manual && (dx * cos + dy * sin < 0 ||
-            Math.abs(dx * sin - dy * cos) > Math.max(z.r, d * spread))) continue;
+            Math.abs(dx * sin - dy * cos) > Math.max(z.r, d * spread)*accuracy)) continue;
         // Auto-aim protects the immediate perimeter before engaging a marked enemy.
         const priority = manual ? 0 : d <= 110 ? 3 : this._marked(z) ? 2 : z.wind ? 1 : 0;
-        const score = d - priority * (range * 1.2 + 1);
+        const score = d - (priority-(!manual&&zone==='legs'&&z.crawl?4:0)) * (range * 1.2 + 1);
         if (score < best && Terrain.clear(origin, z)) { best = score; target = z; }
       }
       if(this.raidPeers&&origin.type!=='turret'){
@@ -788,23 +840,29 @@
     _shoot(p, lock = this._lock(p)) {
       const spec=weapon(p),field=!p.mounted&&p.equipped?p.special:null;
       const buckshot=spec===ROLES.guard||field==='nova', pierce=spec===MG||field==='rail'||spec===ROLES.engineer;
+      const {target, manual, range} = lock;
+      const zone=shotZone(p,target);
       const shot=(id,end)=>{
         const e=this._event('shot',p,p.id,id,end);
         e.weapon=spec.model||p.role;
+        e.zone=zone;
+        if(buckshot)e.buckshot=true;
         if(spec.noise)e.noise=spec.noise;
         if(field)e.special=field;
         if(spec===MG)e.heavy=true;
         if(spec===PISTOL)e.pistol=true;
-        if(id!=null&&end)e.h=impactHeight(end);
+        if(id!=null&&end){
+          e.endId=end.id;
+          e.h=impactHeight(end,end.id===id?zone:'body');
+        }
         e.force=e.pistol?.53:field==='frag'?1.82:field==='rail'?2.04:
           buckshot?1.68:e.heavy?1.34:field==='saw'?1.11:e.weapon==='engineer'?1.52:e.weapon==='medic'?.68:1;
         Abilities?.shot(this,p,end,e);
         return e;
       };
-      const {target, manual, range} = lock;
       if (!target && !manual) return;
       if(this.mode!=='classic')p.noise=Math.min(12,p.noise+Math.max(.09,spec.interval)*(field?2:1.35)*(spec.noise||1));
-      const interval=spec.interval / (p.boost ? 1.5 : 1) / (this.upgrades.includes('rapid') ? 1.25 : 1);
+      const interval=spec.interval*(zone==='head'?1.5:1) / (p.boost ? 1.5 : 1) / (this.upgrades.includes('rapid') ? 1.25 : 1);
       if(spec!==MG)p.cooldown+=interval;
       if(spec===MG){
         const gun=this.station;
@@ -887,6 +945,7 @@
         f.a = Math.atan2(target.y - f.y, target.x - f.x);
         const bullet=this._event('shot', f, f.by, target.id, target);
         bullet.weapon='turret';bullet.h=impactHeight(target);bullet.force=.84;
+        bullet.zone='body';bullet.endId=target.id;
         this._damage(target, owner, 1,bullet);
       }
     }
@@ -1105,6 +1164,7 @@
           ...(this.camp?{buildCd:round(Math.max(0,p.buildAt-this.t)),built:p.built,gathered:p.gathered,repairs:p.repairs}:{}),
           primaryAmmo:p.ammo,primaryMag:p.mag,reserve:p.reserve,capacity:p.capacity,
           mounted:p.mounted,sidearm:sidearm(p),
+          zone:zoneOf(p.control.zone),
           hp:p.hp,maxHp:p.maxHp,ammo:p.mounted?this.station.belt:p.equipped?p.rounds:p.ammo,mag:p.equipped?(p.mounted?WEAPONS[p.special]:weapon(p)).mag:p.mag,
           reload:p.equipped||p.mounted?0:round(p.reload), reloadMax:p.reloadMax, weapon:p.equipped?p.special:p.role,
           special:p.special,rounds:p.rounds,plates:p.plates,kits:p.kits,search:round(p.search),searches:p.searches,shares:p.shares,
@@ -1119,6 +1179,10 @@
           ...Abilities?.enemy(z),
           id: z.id, type: z.type, x: coord(z.x), y: coord(z.y), a: round(z.a),
           hp: z.hp, maxHp: z.maxHp, r: z.r, marked: this._marked(z),
+          ...(z.legHit?{legHit:true}:{}),
+          ...(z.kneel?{kneel:round(z.kneel)}:{}),
+          ...(z.crawl?{crawl:true}:{}),
+          ...(z.air?{air:round(z.air),airMax:z.airMax,pushDir:z.pushDir,lift:coord(z.lift)}:{}),
           ...(z.type === 'boss' ? { enraged: !!z.enraged } : {}),
           ...(z.lord?{lord:z.lord,weak:!!z.weak}:{}),
           ...(z.vessel?{vessel:z.vessel}:{})
@@ -1130,7 +1194,7 @@
   }
 
   Object.assign(Game, {
-    MODES:Operations?.modes, ROLES, WEAPONS, nearby, partner, SEARCH_TIME, SEARCH_RADIUS, SHARE_RADIUS,
+    MODES:Operations?.modes, ROLES, WEAPONS, nearby, partner, impactHeight, SEARCH_TIME, SEARCH_RADIUS, SHARE_RADIUS,
     UPGRADES:{...UPGRADES,...Fortress?.rewards}, WAVES: Encounters?.waves, REVIVE_RADIUS, REVIVE_SECONDS, INTERMISSION,
     DASH_CD, PING_CD, CHAIN_CD, RELOAD: ROLES.assault.reload
   });

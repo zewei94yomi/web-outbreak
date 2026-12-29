@@ -11,6 +11,7 @@ let enabled=false,started=false,motion=true,renderer,scene,menu,cam,port,actors,
 let w=0,h=0,dpr=1,scale=1,cx=600,cz=425,px=0,pz=0,prev=0,shake=0,red=0;
 let recoil=null;
 let previous=new Map(),fx=[],blood=[],previewing=false;
+let zoom=1,zoomTarget=1;
 let factor=1,frames=0,slow=0,low=false,preset='auto';
 const tilt=40*Math.PI/180;
 let distance=850,focal=850,inside=0,lamp,flare,torchAngle=0;
@@ -75,10 +76,25 @@ function reset(){
   window.Stronghold?.reset();fort?.hide();
   previewing=false;inside=0;frames=slow=0;resize()
 }
-function event(e,id){
-  if(!enabled)return old.event(e,id);
-  actors.event(e,id);ordnance.event(e);fields.event(e);kinetics.event(e,id);
-  window.Stronghold?.event(e);
+// A confirmed hit is projected from the last displayed skeleton. Sample it
+// before the kill event transfers that rig into the falling-body pool.
+function impactPoint(e){
+  const shot=e.type==='shot';
+  if(!shot&&!['kill','hit','deflect'].includes(e.type))return e;
+  const target=e.endId??e.target;
+  if(!Number.isSafeInteger(target))return e;
+  const zone=target===e.target?e.zone||'body':'body';
+  const a=actors.anchors?.(target)?.[zone];
+  if(!a)return e;
+  const h=Math.max(1,a.y-ground(a.x,a.z));
+  if(shot)return {...e,x2:a.x,y2:a.z,h};
+  return {...e,x:a.x,y:a.z,h,fromX:e.x,fromY:e.y};
+}
+function event(source,id){
+  if(!enabled)return old.event(source,id);
+  const e=impactPoint(source);
+  actors.event(source,id);ordnance.event(e);fields.event(e);kinetics.event(e,id);
+  window.Stronghold?.event(source);
   if(e.type==='hurt'&&e.target===id){red=1;shake=6}
   if(motion&&e.type==='shot'&&e.weapon!=='turret'&&e.by===id&&e.x2!=null){
     const angle=Math.atan2(e.y2-e.y,e.x2-e.x);
@@ -89,7 +105,9 @@ function event(e,id){
     shake=Math.max(shake,close?e.type==='strike'?10:5:2)
   }
   if(e.type==='kill'){
-    blood.push([e.x,e.y,e.id,e.dir||0]);if(blood.length>65)blood.shift()
+    const a=e.pushDir??e.dir??0,d=e.blast||0;
+    blood.push([source.x+Math.cos(a)*d,source.y+Math.sin(a)*d,e.id,a,
+      d?performance.now()+190+d*1.9:0]);if(blood.length>65)blood.shift()
   }
   fx.push({...e,born:performance.now()});if(fx.length>170)fx.shift()
 }
@@ -101,6 +119,20 @@ function magnification(x,z,y=0){
 function project(x,z,y=0){
   const k=magnification(x,z,y);
   return [(x-cx)*k+w/2,((z-cz)*sn-(y+ground(x,z)-base)*co)*k+h/2]
+}
+function partPosition(z,zone){
+  const a=actors.anchors?.(z.id)?.[zone];
+  if(a)return project(a.x,a.z,a.y-ground(a.x,a.z));
+  return project(z.x,z.y,Game.impactHeight(z,zone));
+}
+function pickZone(x,y,s,id){
+  if(!enabled)return old.pickZone(x,y,s,id);
+  return old.findZone(x,y,s,id,(p,zone)=>{
+    const z=previous.get(p.id)||p;
+    const [u,v]=partPosition(z,zone);
+    const scale=magnification(z.x,z.y,Game.impactHeight(z,zone));
+    return [u,v,Math.max(5,z.r*scale*(zone==='body'?.93:.78))];
+  });
 }
 function world(x,y,alt=0){
   const u=(x-w/2)/focal,v=(y-h/2)/focal;
@@ -177,7 +209,8 @@ function meter(p,primary,progress){
 function overlayWorld(s,me,t,input){
   c.clearRect(0,0,w,h);
   const time=t*.001;
-  for(const [x,z,seed,angle] of blood){
+  for(const [x,z,seed,angle,born] of blood){
+    if(t<born)continue;
     const [u,v]=project(x,z),scale=magnification(x,z);
     if(u< -80||u>w+80||v< -80||v>h+80)continue;
     c.fillStyle='#47182185';
@@ -224,14 +257,17 @@ function overlayWorld(s,me,t,input){
     const [u,v]=project(x,z);label(type?'!':'空袭',u,v+scale*r*sn*.7,color,type?18:13);
   }
   for(const z of s.zombies){
-    const [x,v]=project(z.x,z.y,height[z.type]+10),scale=magnification(z.x,z.y,height[z.type]*.55);
+    const top=z.kneel||z.crawl?Game.impactHeight(z,'head')+9:height[z.type]+(z.lift||0);
+    const [x,v]=project(z.x,z.y,top+10),scale=magnification(z.x,z.y,top*.55);
     if(z.variant||z.furious){
       const hue=z.furious?0xc150ff:parseInt(Abilities.variants[z.variant]?.color.slice(1),16)||0xd349fe;
       glow(z.x,height[z.type]*.78,z.y,z.r*(z.wind?4:2.95),hue,z.wind?.9:.43);
     }
     if(me.hp&&me.aimTarget===z.id){
-      const [a,b]=project(z.x,z.y,height[z.type]*.55);
-      Charts.reticle(c,a,b,Math.max(z.r,height[z.type]*.41)*scale,input.fire)
+      const zone=old.aimedPart(input,me,z);
+      const [a,b]=partPosition(z,zone);
+      const extent=zone==='body'?Math.max(z.r,Math.min(height[z.type],top)*.41):z.r*1.25;
+      old.zoneSight(c,a,b,extent*scale,zone,input.fire)
     }
     if(z.hp<z.maxHp||z.type==='boss'||z.type==='tank')bar(x,v,z.hp/z.maxHp,z.enraged?'#ff572b':'#fb7059',z.r*scale*2);
     if(z.type==='boss'&&(!s.port||Math.hypot(me.x-z.x,me.y-z.y)<625&&waypoint?.kind!=='boss'))edge(z,st?.lord?.name||'暴君','#ff7351',54);
@@ -289,7 +325,7 @@ function overlayWorld(s,me,t,input){
     const focus=m.kind==='focus',msg=({radio:'集合',focus:'集火 ×2',rally:'集合',supply:'医疗包'})[m.kind]||'集合';
     const color=focus?'#ff9957':'#ffdf78';
     const z=focus&&s.zombies.find(q=>q.id===m.target);
-    const high=z?height[z.type]+38:52;
+      const high=z?Game.impactHeight(z,'head')+43:52;
     const [x,y]=project(m.x,m.y,high);
     if(!z?.lord&&!edge(m,msg,color,high))label(msg,x,y,color,13);
     circle(m.x,m.y,27+Math.sin(time*8)*4,color,2,m.ttl/4)
@@ -308,7 +344,8 @@ function particles(e,d,me){
   if(type==='hit'||type==='kill'||type==='hurt'||type==='deflect'){
     const hurt=type==='hurt',dead=type==='kill',blocked=type==='deflect';
     if(hurt?e.target!==me.id:e.by!==me.id||e.remote)return;
-    const color=hurt?'#ff6c54':blocked?'#92e7ff':e.weak?'#ffcf59':dead?'#ff5b3e':'#fff5dc';
+    const color=hurt?'#ff6c54':blocked?'#92e7ff':e.zone==='head'?'#ffb45b':
+      e.zone==='legs'?'#89e4ff':e.weak?'#ffcf59':dead?'#ff5b3e':'#fff5dc';
     const [u,v]=project(x,z,e.h||40);
     const ttl=dead?.252:.165;
     if(!hurt&&d<ttl){
@@ -322,11 +359,13 @@ function particles(e,d,me){
       c.strokeStyle='#100a09aa';c.lineWidth=dead?4.3:3.6;c.stroke();
       c.strokeStyle=color;c.lineWidth=dead?2.7:1.65;c.stroke();
     }
-    if((e.amount||blocked)&&d<.56){
+    const name=old.contact(e);
+    if((e.amount||name)&&d<.56){
       const lift=motion?1-Math.exp(-d*7.7):.46;
       c.globalAlpha=clamp((.56-d)*3.8,0,1);
       const size=(dead||e.weak?16:13)+(motion?4*Math.max(0,1-d*9):0);
-      label(blocked?'格挡':(hurt?'−':'')+e.amount,u+(e.id%3-1)*14*lift+16,v-14-37*lift,color,size);
+      const amount=e.amount?(hurt?'−':'')+e.amount:'';
+      label([name,amount].filter(Boolean).join(' '),u+(e.id%3-1)*14*lift+(name?26:16),v-14-37*lift,color,size);
     }
   }else if(type==='interrupt'){
     const [a,b]=project(x,z,84+38*d);
@@ -432,7 +471,7 @@ function draw(s,id,t,input){
     function smooth(p){
       const key=p.profile?'c'+p.id:p.type?p.id:'p'+p.id,q=previous.get(key);
       let u=p;
-      if(q&&Math.hypot(q.x-p.x,q.y-p.y)<106){
+      if(q&&!p.air&&Math.hypot(q.x-p.x,q.y-p.y)<106){
         const a=1-Math.exp(-dt*33);
         u={...p,x:q.x+(p.x-q.x)*a,y:q.y+(p.y-q.y)*a,moving:Math.hypot(q.x-p.x,q.y-p.y)>.7}
       }
@@ -458,7 +497,12 @@ function draw(s,id,t,input){
     const fight=approach(lord,560),boarding=approach(s.boat||s.port?.exits.find(e=>e.id===2),365);
     const angle=tilt-intro*.20+inside*.246+fight*.095;
     co=Math.cos(angle);sn=Math.sin(angle);
-    scale=Math.max(w/1540,h/1000,Math.min(w,h)/(Math.min(w,h)<620?440:562))*(1+intro*1.02+inside*.23-fight*.19-boarding*.15);
+    // Keep the wide reveal, building and boss sightlines. The same lens
+    // drives screen picking, tracers, actor positions and the 3D camera.
+    const focus=(1-intro)*(1-fight)*(1-boarding)*(1-.62*inside);
+    const requested=window.BuildUI?.open()?1:1+(zoomTarget-1)*focus;
+    zoom+=(requested-zoom)*(motion?1-Math.exp(-dt*11):1);
+    scale=zoom*Math.max(w/1540,h/1000,Math.min(w,h)/(Math.min(w,h)<620?440:562))*(1+intro*1.02+inside*.23-fight*.19-boarding*.15);
     const hw=w/scale/2,hh=h/scale/2;
     base=ground(me.x,me.y);
     // Keep the controlled operator on screen even against the south seawall.
@@ -503,8 +547,9 @@ function draw(s,id,t,input){
     render(state,id,t,dt,false);
   }catch(e){fallback(e);old.draw(s,id,t,input)}
 }
-window.Art={...old,draw,lobby,event,reset,flyby,quality,portrait:window.crewPortrait||old.portrait,
+window.Art={...old,draw,lobby,event,reset,flyby,quality,pickZone,portrait:window.crewPortrait||old.portrait,
   motion:b=>{motion=b;old.motion(b)},
+  combatZoom:v=>{zoomTarget=v;old.combatZoom(v)},
   origin:()=>enabled?[px,pz]:old.origin(),world:(x,y)=>enabled?world(x,y):old.world(x,y),
   ground:(x,y)=>{
     if(!enabled)return old.ground(x,y);

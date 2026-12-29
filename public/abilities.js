@@ -60,6 +60,13 @@
     g._event('interrupt',z,owner,z.id).kind=z.variant;
   }
 
+  // Charges and channeled attacks cannot continue through a collapse.
+  function disrupt(g,z,owner){
+    interrupt(g,z,owner);
+    z.charge=null;
+    z.push=null;
+  }
+
   function field(g,f,p) {
     if(f.type==='decoy'||g.t+1e-8<f.next)return;
     f.next+=f.type==='shock'?2:1.15;
@@ -67,9 +74,8 @@
     if(f.type==='shock'){
       g._event('repulse',f,p.id).r=f.r;
       for(const z of foes){
-        if(z.type==='boss')continue;
-        interrupt(g,z,p.id);
-        z.charge=null;
+        if(z.type==='boss'||z.air)continue;
+        disrupt(g,z,p.id);
         z.stunUntil=Math.max(z.stunUntil||0,g.t+.36);
         const a=Math.atan2(z.y-f.y,z.x-f.x);
         const force=z.type==='tank'?34:100;
@@ -255,10 +261,11 @@
     if(lure){
       const a=z.id*2.4+g.t*.82,r=25+(z.id%5)*12;
       const dx=lure.x+r*Math.cos(a)-z.x,dy=lure.y+r*Math.sin(a)-z.y;
-      const k=Math.min(1,z.speed*dt*z.slow/(Math.hypot(dx,dy)||1));
+      const k=Math.min(1,z.speed*(z.crawl?.3:1)*dt*z.slow/(Math.hypot(dx,dy)||1));
       z.a=Math.atan2(dy,dx);slide(z,dx*k,dy*k,z.r);
       return true;
     }
+    if(z.crawl)return false;
     const v=variants[z.variant];
     const evolved=g.camp?.evolution>=3;
     if(g.camp&&['breaker','jammer','sapper'].includes(z.variant)){
@@ -299,7 +306,7 @@
     if(z.furious)data.furious=true;
     return data;
   }
-  const Abilities={tactics,variants,tick,windups,shot,handle,snapshot,player,enemy};
+  const Abilities={tactics,variants,tick,windups,shot,handle,disrupt,snapshot,player,enemy};
   if(typeof module!=='undefined'&&module.exports)module.exports=Abilities;
   else globalThis.Abilities=Abilities;
 })();

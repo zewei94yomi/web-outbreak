@@ -299,8 +299,67 @@
     return z.enraged ? 1.46 : 1;
   }
 
+  // Trace the whole width of the body. Death animations use this exact same
+  // limit as the host's surviving target, including diagonal map edges.
+  function throwLimit(g,z,dir,range){
+    const dx=Math.cos(dir)*range,dy=Math.sin(dir)*range;
+    const end={x:z.x+dx,y:z.y+dy};
+    let stop=Terrain.trace(z,end,z.r);
+    if(dx)stop=Math.min(stop,((dx>0?WIDTH-z.r:z.r)-z.x)/dx);
+    if(dy)stop=Math.min(stop,((dy>0?HEIGHT-z.r:z.r)-z.y)/dy);
+    if(g.camp)stop=Math.min(stop,Fortress.trace(g.camp,z,dx,dy));
+    return Math.max(0,range*stop);
+  }
+
+  function launch(g,p,z,hit){
+    if(z.air){
+      // A teammate finishing an airborne target inherits its remaining arc,
+      // never a fresh impulse or a second full-length displacement.
+      if(z.hp<=0){
+        hit.pushDir=z.pushDir;
+        hit.lift=round(z.lift);
+        hit.blast=round(throwLimit(g,z,z.pushDir,z.throwRange*sq(z.air/z.airMax)));
+      }
+      return;
+    }
+    const d=Math.sqrt(distance2(p,z));
+    if(d>145)return;
+    const mass=z.type==='tank'?.46:z.type==='fast'?1.08:1;
+    const power=(hit.force>1.6?1:.9)*mass*(151-.81*d);
+    // Leave room for the 0.1-unit position quantization in a network frame.
+    const range=hit.blast=Math.max(0,Math.floor(10*throwLimit(g,z,hit.dir,power)-2)/10);
+    if(z.hp<=0)return;
+    Abilities?.disrupt(g,z,p.id);
+    if(!range)return;
+    z.pushDir=hit.dir;
+    z.throwRange=range;
+    z.air=z.airMax=round(.19+range*.0019);
+    z.lift=0;
+    z.corner=null;
+  }
+
+  // Called once by the world owner even if four squads share this infected.
+  // Integrate a decelerating horizontal sweep and an independent vertical arc.
+  function disabled(g,z,dt){
+    if(z.air){
+      const before=z.air/z.airMax;
+      z.air=z.air>dt+1e-8?z.air-dt:0;
+      const left=z.air/z.airMax;
+      const step=z.throwRange*(sq(before)-sq(left));
+      const distance=throwLimit(g,z,z.pushDir,step);
+      z.x+=Math.cos(z.pushDir)*distance;
+      z.y+=Math.sin(z.pushDir)*distance;
+      z.lift=4*left*(1-left)*(7+z.throwRange*.21);
+      return true;
+    }
+    if(!z.kneel)return false;
+    z.kneel=z.kneel>dt+1e-8?z.kneel-dt:0;
+    if(!z.kneel)z.crawl=true;
+    return true;
+  }
+
   function separate(z, other) {
-    if(other.vessel||z.vessel)return;
+    if(other.vessel||z.vessel||other.air||other.kneel)return;
     const limit = (z.r + other.r) * .94, d2 = distance2(z, other);
     if (d2 >= limit * limit) return;
     const d = Math.sqrt(d2), push = limit - d;
@@ -315,7 +374,7 @@
   function advance(g, dt) {
     for (let i = 0; i < g.zombies.length; i++) {
       const z = g.zombies[i];
-      if(z.vessel)continue;
+      if(z.vessel||disabled(g,z,dt))continue;
       let target = null, best = Infinity;
       for (const p of g.players) {
         if (!alive(p)) continue;
@@ -357,7 +416,7 @@
       // Tanks share one attack window, leaving room to defend a teammate
       // or move away before impact. The boss gets its own clear telegraphs.
       const barrage = campaign(g) && target.control;
-      if (visible && z.type === 'tank' && d <= (barrage ? 425 : 235) && g.t >= g.nextThrow &&
+      if (!z.crawl && visible && z.type === 'tank' && d <= (barrage ? 425 : 235) && g.t >= g.nextThrow &&
           !g.zombies.some(q => q.type === 'boss') && !(barrage && g._marked(z))) {
         warn(g, z.id, 'blast', target, 102, 1.24, 24);
         // Cut off a straight retreat with a delayed second impact. Sidesteps
@@ -370,7 +429,7 @@
         }
         g.nextThrow = g.t + (g.difficulty === 'nightmare' ? 2.9 : 4.2);
       }
-      const pace = z.type === 'spitter' || z.type === 'boss' ? special(g, z, target, d, dt, visible) : 1;
+      const pace = (!z.crawl&&z.type==='spitter') || z.type==='boss' ? special(g, z, target, d, dt, visible) : 1;
       let next = target;
       if (z.speed && (!visible || !Terrain.clear(z, target, z.r))) {
         // Reuse a corner briefly. A change of target or crowd displacement
@@ -386,7 +445,7 @@
         z.corner = null;
         // After peeling away from the pack, runners cut across a moving
         // survivor's path. A turn, suppression or cover beats the intercept.
-        if (z.type === 'fast' && target.control && !z.pinned && d > 80 && d < 380 &&
+        if (z.type === 'fast' && !z.crawl && target.control && !z.pinned && d > 80 && d < 380 &&
             Math.abs(target.control.mx)+Math.abs(target.control.my) > .5) {
           const cut = intercept(target, Math.min(d * .58, 135));
           if (Terrain.clear(z, cut, z.r)) next = cut;
@@ -394,16 +453,18 @@
       }
       z.a = z.lord===2&&g.station?.lord?.lane?z.facing:Math.atan2(next.y - z.y, next.x - z.x);
       // Fast infected arc around the pack before closing for a direct bite.
-      if (z.type === 'fast' && (z.flank -= dt) > 0 && d > 95 && next === target) z.a += (z.id % 2 ? .46 : -.46);
+      if (z.type === 'fast' && !z.crawl && (z.flank -= dt) > 0 && d > 95 && next === target) z.a += (z.id % 2 ? .46 : -.46);
       // Stragglers sprint to catch a moving convoy instead of teleporting.
       const speed = z.speed&&(!z.lord||pace>0) ? Math.max(z.speed * pace, Math.min(228, (d - 370) * .8)) * (z.slow??1) : 0;
-      const travel = Math.min(speed * dt, Math.max(0, d - RADIUS - z.r + 5));
+      const reach=RADIUS+z.r-(z.crawl?6:0);
+      const travel = Math.min(speed * (z.crawl?.3:1) * dt, Math.max(0, d - reach + 5));
       z.x += Math.cos(z.a) * travel;
       z.y += Math.sin(z.a) * travel;
       for (let j = 0; j < i; j++) separate(z, g.zombies[j]);
-      if (target!==g.camp?.core && target!==g.station && visible && d <= RADIUS + z.r){
-        if(target.status==='following')Evacuees.hurt(g,target,enemies[z.type].damage,z.id);
-        else g.hurt(target, enemies[z.type].damage, z.id);
+      if (target!==g.camp?.core && target!==g.station && visible && d <= reach){
+        const damage=z.crawl?Math.ceil(enemies[z.type].damage*.5):enemies[z.type].damage;
+        if(target.status==='following')Evacuees.hurt(g,target,damage,z.id);
+        else g.hurt(target,damage,z.id);
       }
     }
     // A retaliating wall may kill and remove its attacker during collision.
@@ -700,7 +761,7 @@
     };
   }
 
-  const Encounters = { WIDTH, HEIGHT, RADIUS, Terrain, waves, begin, tick, snapshot, dropBattery, alarm, extract, complete, fail };
+  const Encounters = { WIDTH, HEIGHT, RADIUS, Terrain, waves, begin, tick, snapshot, dropBattery, alarm, extract, complete, fail, launch };
   if (typeof module !== 'undefined' && module.exports) module.exports = Encounters;
   else globalThis.Encounters = Encounters;
 })();

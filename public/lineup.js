@@ -17,7 +17,7 @@
       ['fast','疾行者','会快速贴近目标。后撤时优先清除，掩护队友换弹。'],
       ['spitter','喷吐者','远距离喷吐酸液。离开落点，利用掩体靠近。'],
       ['tank','重型感染者','近身威胁大。留出射界，在它靠近前集中火力。'],
-      ['boss','暴君','围城第五夜来袭。守住据点，从侧翼清掉杂兵。']
+      ['boss','暴君','不会被扫腿或轰飞。守住据点，从侧翼清掉杂兵。']
     ].map(([type,name,tip])=>({type,name,label:'基础型',intel:[['应对',tip]]})).concat(
       Object.entries(Abilities.variants).map(([variant,v])=>({
         type:variant==='lunge'?'fast':['siren','breaker'].includes(variant)?'tank':'normal',
@@ -56,11 +56,23 @@
     <div class="lg-actions" role="group" aria-label="动作演示">
       <button>${icon('arrow')}行进</button><button>${icon('aim')}<span></span></button>
       <button>${icon('danger')}受击</button><button>${icon('dna')}弱点</button>
+      <div class="lg-range" role="group" aria-label="部位伤害演示" hidden>
+        <button data-impact="head">${icon('skull')}爆头</button>
+        <button data-impact="legs">${icon('aim')}扫腿</button>
+        <button data-impact="blast" title="近距离霰弹击飞">${icon('ammo')}霰弹</button>
+        <button data-impact="reset">${icon('back')}复位</button>
+      </div>
     </div>`;
   document.body.append(dialog);
   const find=sel=>dialog.querySelector(sel);
   const tabs=[...find('.lg-tabs').children],list=find('.lg-list'),stage=find('.lg-stage');
   const [walk,attack,hit,special]=find('.lg-actions').children;
+  const range=find('.lg-range'),tip=find('.lg-tip'),tipText=tip.textContent;
+  function markDemo(mode,text=tipText){
+    for(const b of range.querySelectorAll('button:not([data-impact=reset])'))press(b,b.dataset.impact===mode);
+    tip.textContent=text;
+    tip.classList.toggle('lg-feedback',!!mode);
+  }
   const [plus,reset,minus]=find('.lg-lens').children;
   const fallback=find('.lg-flat');
   const press=(el,v)=>el.setAttribute('aria-pressed',v);
@@ -82,6 +94,9 @@
        Object.assign(document.createElement('dd'),{textContent:entry})]));
     attack.lastElementChild.textContent=item.role?'开火':'扑击';
     special.hidden=!item.lord&&!item.role&&!item.variant;
+    range.hidden=section!==1||item.type==='boss';
+    dialog.toggleAttribute('data-range',!range.hidden);
+    markDemo(null);
     special.innerHTML=item.lord?icon('dna')+'弱点':item.role?icon('ammo')+'换弹':icon('hour')+'蓄力';
     press(walk,false);press(special,false);
     portrait(fallback.firstElementChild,n);
@@ -163,6 +178,7 @@
   attack.onclick=()=>viewer?.attack();
   hit.onclick=()=>viewer?.hit();
   special.onclick=()=>press(special,viewer?.special());
+  for(const b of range.children)b.onclick=()=>viewer?.demo(b.dataset.impact);
 
   // The turntable is painted once per visit. Its etched scale, inlaid rim and
   // contact shadow share a single texture and a single draw call.
@@ -218,13 +234,14 @@
     key.shadow.normalBias=.15;key.shadow.bias=-.00015;
     add(new T.DirectionalLight(0x7be0ff,6.1),42,32,-36);
     add(new T.DirectionalLight(0xff8355,3.5),-25,8,-48);
-    const floor=add(new T.Mesh(new T.CircleGeometry(31,96),
-      new T.MeshLambertMaterial({map:deck(T),color:0xa8bdc2})),0,-.25);
+    const plinth=add(new T.Group());
+    const floor=new T.Mesh(new T.CircleGeometry(31,96),
+      new T.MeshLambertMaterial({map:deck(T),color:0xa8bdc2}));
+    plinth.add(floor);floor.position.y=-.25;
     floor.rotation.x=-Math.PI*.5;floor.receiveShadow=true;
-    add(new T.Mesh(new T.CylinderGeometry(31,30,1.81,96),
-      new T.MeshStandardMaterial({color:0x172026})),0,-1.18);
-    add(new T.Mesh(new T.CylinderGeometry(30.24,30.24,.22,96),
-      new T.MeshBasicMaterial({color:0xff7024})),0,-1.96);
+    const base=new T.Mesh(new T.CylinderGeometry(31,30,1.81,96),new T.MeshStandardMaterial({color:0x172026}));
+    const rim=new T.Mesh(new T.CylinderGeometry(30.24,30.24,.22,96),new T.MeshBasicMaterial({color:0xff7024}));
+    base.position.y=-1.18;rim.position.y=-1.96;plinth.add(base,rim);
     // Flash and actor batches are siblings. Both inherit the display scale
     // once, while muzzle() supplies a position in unscaled actor coordinates.
     const spark=new T.Group();
@@ -234,6 +251,23 @@
     burst.position.z=4;
     spark.add(burst,new T.PointLight(0xff8c36,680,36));
     const feedback=add(new T.PointLight(0xff4928,0,70),0,43,35);
+    // Share the combat impact renderer. The isolated studio has one local
+    // light instead of the port's ground illumination atlas.
+    const effects=new T.Group();
+    model.add(effects);
+    const kinetics=createKinetics(T,effects,{glow:{point(x,y,z,r,c,k){
+      feedback.color.setHex(c);
+      feedback.intensity=Math.max(feedback.intensity,1200*k);
+    }}});
+    // Add the light to a transparent canvas without stamping the alpha of
+    // the whole billboard over the CSS backdrop at the edges of a flash.
+    for(const {material} of effects.children)if(material.blending===T.AdditiveBlending){
+      material.blending=T.CustomBlending;
+      material.blendSrc=material.blendDst=T.OneFactor;
+      material.blendSrcAlpha=T.ZeroFactor;material.blendDstAlpha=T.OneFactor;
+    }
+    const floorAt=()=>0;
+    let drill=null,clip=0,actorRow;
     let subject,world,heading,yaw,pitch,distance,zoom;
     let raf=0,last=0,time=0,fired=-1e4,taken=-1e4,rounds=0;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -244,8 +278,11 @@
     };
     function load(row){
       actors.reset();
+      kinetics.reset();actorRow=row;drill=null;
+      plinth.scale.set(1,1,1);
+      plinth.position.z=0;feedback.position.set(0,43,35);feedback.color.setHex(0xff4928);
       const {role,slot,type,lord,variant}=row;
-      subject={id:2,x:0,y:0,a:Math.PI/2,hp:100,maxHp:100,slot,role,type,lord,variant,weak:false};
+      subject={id:type==='normal'?3+index%3:2,x:0,y:0,a:Math.PI/2,hp:100,maxHp:100,slot,role,type,lord,variant,weak:false};
       world={preview:true,players:role?[subject]:[],zombies:role?[]:[subject]};
       // Resting heights including the highest silhouette features, such as
       // antennae and the commander's crown. Keep the lens fixed while walking.
@@ -256,6 +293,65 @@
       fired=taken=-1e4;rounds=0;
       resetView();
       actors.update(world,subject.id,time,.016);
+    }
+    function restore(){
+      if(!drill)return;
+      load(actorRow);press(walk,false);press(special,false);markDemo(null);
+    }
+    // Keep time and coordinates in snapshot units. Only the studio camera
+    // and the plinth change scale. No command is ever sent to a live game.
+    function demo(mode){
+      if(mode==='reset'){select(index);return}
+      if(range.hidden)return;
+      restore();
+      subject.wind=0;subject.moving=false;press(walk,false);press(special,false);
+      const distance=mode==='blast'?(subject.type==='tank'?35:53)/model.scale.x:0;
+      drill={mode,distance,start:time+(reduced?0:210),launched:false};
+      const angle=mode==='head'?.46:mode==='blast'?1.27:1.04;
+      heading=yaw+Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw));
+      pitch=mode==='legs'?.3:.17;
+      zoom=1;
+      markDemo(mode,mode==='head'?'头部命中':mode==='legs'?'腿部命中':'近距离霰弹');
+    }
+    function playDemo(){
+      if(!drill)return;
+      const {mode,distance:range,start}=drill;
+      const elapsed=(time-start)*.001;
+      const high=mode==='head',low=mode==='legs';
+      const k=clamp(1+elapsed/.21,0,1);
+      drill.reframe=k*k*(3-2*k);
+      if(elapsed<0)return;
+      if(!drill.launched){
+        drill.launched=true;taken=time;
+        const zone=high?'head':low?'legs':'body';
+        const event={id:++clip,t:time*.001,target:subject.id,type:high?'kill':'hit',
+          dir:-Math.PI/2,force:range?1.68:1.5,zone,h:Game.impactHeight(subject,zone),
+          x:subject.x,y:subject.y,cripple:low,blast:range};
+        // Sample the posed skeleton before a fatal event removes it.
+        const a=actors.anchors(subject.id)?.[zone];
+        const impact=a?{...event,x:a.x,y:a.z,h:Math.max(1,a.y),fromX:event.x,fromY:event.y}:event;
+        actors.event(event);kinetics.event(impact);
+        feedback.position.set(impact.x,impact.h,impact.y+17).multiplyScalar(model.scale.x);
+        if(high)world.zombies=[];
+        if(range){
+          subject.pushDir=event.dir;
+          subject.airMax=.19+range*.0019;
+          markDemo(mode,subject.type==='tank'?'重型目标 · 击退距离缩短':'近距离轰飞');
+        }
+      }
+      if(low){
+        subject.kneel=Math.max(0,.72-elapsed);
+        if(!subject.kneel&&!subject.crawl){
+          subject.crawl=subject.moving=true;
+          markDemo(mode,'双腿失能 · 匍匐追击');
+        }
+      }else if(range){
+        subject.air=Math.max(0,subject.airMax-elapsed);
+        const left=subject.air/subject.airMax;
+        subject.y=-range*(1-left*left);
+        subject.lift=4*left*(1-left)*(7+range*.21);
+      }
+      if(high&&elapsed>=1.04||range&&elapsed>=1.4)restore();
     }
     function resize(){
       const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);
@@ -294,6 +390,7 @@
       if(!dialog.open)return;
       const dt=clamp((now-last)*.001,.001,.066);
       last=now;time+=dt*1000;
+      playDemo();
       if(subject.reload||subject.wind){
         subject.reload=Math.max(0,(subject.reload||0)-dt);
         subject.wind=Math.max(0,(subject.wind||0)-dt);
@@ -313,27 +410,38 @@
         spark.children[1].intensity=950*pulse;
       }
       feedback.intensity=reduced?0:1400*Math.max(0,1-(time-taken)/155);
+      if(drill)kinetics.update(world,null,time*.001,dt,floorAt,!reduced,false);
       yaw+=(heading-yaw)*(reduced?1:1-Math.exp(-dt*9));
-      const r=distance/zoom,target=28+(zoom-1)*8.8;
-      camera.position.set(Math.sin(yaw)*Math.cos(pitch)*r,target+Math.sin(pitch)*r,Math.cos(yaw)*Math.cos(pitch)*r);
-      camera.lookAt(0,target,0);
+      const spread=(drill?.distance||0)*model.scale.x*(drill?.reframe||0);
+      const lower=drill?.mode==='legs'?clamp((time-drill.start)/720,0,1):0;
+      const follow=-spread*.5;
+      const wide=1+spread/124+lower*.1;
+      const r=distance*wide/zoom,target=28+(zoom-1)*8.8-12*lower;
+      const size=1+spread/60+lower*.3;
+      plinth.scale.set(size,1,size);
+      plinth.position.z=follow;
+      camera.position.set(Math.sin(yaw)*Math.cos(pitch)*r,target+Math.sin(pitch)*r,follow+Math.cos(yaw)*Math.cos(pitch)*r);
+      camera.lookAt(0,target,follow);
       renderer.render(scene,camera);
       raf=requestAnimationFrame(frame);
     }
     raf=requestAnimationFrame(frame);
     return {
-      load,reset:resetView,zoom:magnify,
-      walk(){return subject.moving=!subject.moving},
+      load,demo,reset(){restore();resetView()},zoom:magnify,
+      walk(){restore();return subject.moving=!subject.moving},
       attack(){
+        restore();
         if(subject.reload||subject.wind){subject.reload=subject.wind=0;press(special,false)}
         if(subject.role)rounds=Game.ROLES[subject.role].interval<.2?4:1;
         else actors.event({type:'hurt',by:subject.id});
       },
       hit(){
+        restore();
         taken=time;
         actors.event({type:'hit',target:subject.role?'p'+subject.id:subject.id,dir:-Math.PI/2-yaw+.36,force:1.35});
       },
       special(){
+        restore();
         if(subject.role){
           rounds=0;
           subject.reloadMax=Game.ROLES[subject.role].reload;
@@ -353,6 +461,8 @@
       dispose(){
         cancelAnimationFrame(raf);observer.disconnect();
         actors.dispose();key.shadow.dispose();
+        const maps=new Set(effects.children.map(o=>o.material.uniforms?.noiseMap?.value));
+        for(const map of maps)map?.dispose();
         scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose()}});
         renderer.dispose();renderer.forceContextLoss();
       }

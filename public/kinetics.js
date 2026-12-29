@@ -194,6 +194,7 @@ window.createKinetics=function(T,scene,port){
   function event(e){
     let life=lifetimes[e.type];
     if(!life||(e.type==='tactic'&&e.kind!=='assault'))return;
+    if(e.blast>0)life=.83;
     if(e.effect==='ember')life=.84;
     queue.push({e,life,born:null,seed:(e.id|0)*151});
     if(queue.length>154)queue.shift();
@@ -291,7 +292,8 @@ window.createKinetics=function(T,scene,port){
     const kill=e.type==='kill',blocked=e.type==='deflect';
     const {x,y:z,dir=0}=e,y=floor(x,z),h=e.h||32;
     const force=min(2,e.force||1),u=cos(dir),v=sin(dir);
-    const c=blocked?0x83dfff:e.weak?0xffdd76:kill?0xff592d:0xffad55;
+    const head=e.zone==='head',legs=e.zone==='legs';
+    const c=blocked?0x83dfff:e.weak?0xffdd76:head?0xff8125:kill?0xff592d:0xffad55;
     if(t<.105)flash(x-u*8,y+h,z-v*8,(kill?29:17)+7*force,c,(anim?1.08:.43)*fall(t/.105));
     if(!anim)return;
     // Sparks fly back off armour. A penetrating round throws a fan of
@@ -300,7 +302,37 @@ window.createKinetics=function(T,scene,port){
       sparks(x-u*12,y+h,z-v*12,y,t,key,blocked?13:8,175,c,2.22,dir+pi);
       if(blocked)return;
     }
-    const n=(lite?4:7)+(kill?4:0),s=force*.55+.56;
+    if(e.blast>0){
+      // Body and landing dust share the host's collision-limited distance.
+      const a=e.pushDir??dir,dx=cos(a),dz=sin(a),range=e.blast;
+      const fromX=e.fromX??x,fromZ=e.fromY??z;
+      const duration=.19+range*.0019,k=sat(t/duration),sweep=range*k*(2-k);
+      if(k<1&&!lite){
+        cloud(fromX+dx*sweep,y+8,fromZ+dz*sweep,9+22*k,0xc1a889,.41*fall(k),k,rand(key+4));
+      }
+      const life=(t-duration)/.32;
+      if(life>=0&&life<1){
+        const X=fromX+dx*range,Z=fromZ+dz*range,Y=floor(X,Z);
+        const radius=min(52,17+range*.34);
+        cloud(X,Y+5+life*13,Z,radius*(.47+life),0xc8b39b,.77*fall(life),life,rand(key+83));
+        if(!lite)light(3,X,Y+2.1,Z,0,radius*(.43+life),radius*(.43+life),a,0xccaa89,.47*fall(life),life,rand(key));
+      }
+    }else if(e.cripple&&t>.065){
+      const k=(t-.065)/.32;
+      cloud(x,y+5,z,10+k*19,0xb6a491,.67*fall(k),k,rand(key+24));
+    }
+    if(head&&t<.16){
+      const k=t/.16,X=x+u*7,Z=z+v*7;
+      const power=kill?1:.66;
+      glow.point(X,y+h,Z,36,0xff7841,.64*fall(k)*power);
+      if(!lite)for(let i=0;i<5;i++){
+        const a=dir+(rand(key+67*i)-.5)*2.1,r=8+k*36;
+        const rise=(rand(key+14*i+7)-.26)*26;
+        ray(X+cos(a)*r*.52,y+h+rise*k*.52,Z+sin(a)*r*.52,
+          X+cos(a)*r,y+h+rise*k,Z+sin(a)*r,1.9,0xffcc80,fall(k)*power);
+      }
+    }
+    const n=(lite?4:7)+(kill?4:0)+(head?3:0),s=force*.55+.56;
     if(t<.21)sparks(x,y+h,z,y,t,key+21,kill?6:3,102*s,c,1.51,dir);
     const travel=(1-exp(-5*t))*s,fade=fall(t/(kill?.58:.38));
     const drift=11+travel*29;
@@ -309,7 +341,7 @@ window.createKinetics=function(T,scene,port){
     for(let i=0;i<n;i++){
       const j=key+i*13,spread=(rand(j+1)-.5)*1.79;
       const a=dir+spread+(i===0?pi:0),range=18+rand(j+4)*56;
-      const distance=8+travel*range,vy=rand(j+3)*112-47;
+      const distance=8+travel*range,vy=rand(j+3)*112-(head?17:legs?67:47);
       const X=x+cos(a)*distance,Z=z+sin(a)*distance,H=h+vy*t-356*t*t;
       const radius=.95+rand(j+2)*1.4;
       if(H<=0){
@@ -320,7 +352,7 @@ window.createKinetics=function(T,scene,port){
       dust(7,X,y+H,Z,0,radius*(1+3.2*exp(-10*t)),radius*.82,Math.atan2(ry,rx),
         i%3?0x71101a:0xca3326,min(1,fade*1.8),0,rand(j));
     }
-    if(kill&&!lite&&t>.32){
+    if(kill&&!e.blast&&!lite&&t>.32){
       const d=t-.32;
       cloud(x+24*u,y+4+d*22,z+24*v,14+64*d,0xb3997e,.54*fall(d/.29),d,rand(key+12));
     }

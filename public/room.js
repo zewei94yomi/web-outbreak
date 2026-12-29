@@ -404,6 +404,7 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
         ? { px: msg.px, py: msg.py } : {};
       game.input(seat.id, {
         mx: axis(msg.mx), my: axis(msg.my), ax: axis(msg.ax), ay: axis(msg.ay),
+        zone:msg.zone,zoneTarget:msg.zoneTarget,
         assist: msg.assist === true, fire: msg.fire === true, reload: msg.reload === true,
         search:msg.search===true, swap:msg.swap===true, kit:msg.kit===true, give:msg.give===true, pass:msg.pass===true,
         build:msg.build,order:msg.order,chest:Number.isSafeInteger(msg.chest)?msg.chest:undefined,

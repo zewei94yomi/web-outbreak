@@ -305,6 +305,25 @@
     }
   }
   const barriers=b=>b.type!=='trap';
+  const blockRadius=(z,b)=>z.r+(b.type==='wall'?32:26);
+  // Sweep the same expanded squares as collide(). A terminal blast has no
+  // moving actor left to resolve overlap on subsequent simulation ticks.
+  function trace(camp,z,dx,dy){
+    let stop=1;
+    for(const b of camp.buildings){
+      if(!barriers(b))continue;
+      const x=z.x-b.x,y=z.y-b.y,r=blockRadius(z,b);
+      if((x>=r&&x+dx>=r)||(x<=-r&&x+dx<=-r)||
+         (y>=r&&y+dy>=r)||(y<=-r&&y+dy<=-r))continue;
+      const enterX=dx?(-Math.sign(dx)*r-x)/dx:-Infinity;
+      const enterY=dy?(-Math.sign(dy)*r-y)/dy:-Infinity;
+      const leaveX=dx?(Math.sign(dx)*r-x)/dx:Infinity;
+      const leaveY=dy?(Math.sign(dy)*r-y)/dy:Infinity;
+      const enter=Math.max(0,enterX,enterY);
+      if(enter<Math.min(stop,leaveX,leaveY))stop=enter;
+    }
+    return stop;
+  }
   // Attack the core by default. Regular pursuers peel off to attack a nearby
   // defender, while sappers and heavy units keep pushing through the line.
   function target(g,z,p,d2){
@@ -321,7 +340,7 @@
     if(g.camp.phase!=='night'||!g.camp.core||dist(g.camp.core,z)>485)return;
     let blocker=null;
     for(const b of g.camp.buildings){
-      const dx=z.x-b.x,dy=z.y-b.y,n=z.r+(b.type==='wall'?32:26);
+      const dx=z.x-b.x,dy=z.y-b.y,n=blockRadius(z,b);
       if(!barriers(b)||Math.abs(dx)>n+1||Math.abs(dy)>n+1)continue;
       if(Math.abs(dx)<=n&&Math.abs(dy)<=n){
         if(Math.abs(dx)>Math.abs(dy))z.x=b.x+(dx<0?-n:n);
@@ -329,11 +348,11 @@
       }
       if(!blocker||b.type==='wall')blocker=b;
     }
-    if(!blocker||z.stunUntil>g.t||z.wind||z.push||g.t<(z.biteAt||0))return;
+    if(!blocker||z.air||z.kneel||z.stunUntil>g.t||z.wind||z.push||g.t<(z.biteAt||0))return;
     const boss=z.type==='boss',tank=z.type==='tank';
     z.a=Math.atan2(blocker.y-z.y,blocker.x-z.x);
     const amount=boss?49:tank?25:z.type==='fast'?8:12;
-    damage(g,blocker,amount,z.id);
+    damage(g,blocker,z.crawl?Math.ceil(amount*.52):amount,z.id);
     if(blocker.type==='wall'&&blocker.spec==='specA'){
       const owner=g.players.find(p=>p.id===blocker.by&&live(p))||g.players.find(live);
       if(owner)g._damage(z,owner,4);
@@ -646,7 +665,7 @@
     }
   }
   const api={specs,tech,evolutionNights,storage,CELL,REACH,RADIUS,MAX,snap,check,build,valid,begin,rewards,snapshot,
-    salvage,blast,collide,tick,target,damage};
+    salvage,blast,collide,trace,tick,target,damage};
   if(common)module.exports=api;
   else globalThis.Fortress=api;
 })();

@@ -2,6 +2,10 @@
 
 两份原图均使用内置 imagegen 从文字生成。界面文字、标记、动态雨雾和可旋转的武器由游戏代码绘制。
 
+## 13.0 干员与感染者
+
+[八套静态模型、四段动捕及再生成说明](public/models/LICENSE.md)。图鉴、战场和阴影共享同一套骨骼姿态。图鉴保留完整三角面，战场常规尸群共用低面数索引，按批绘制。首领的弱点、装甲、背部器官和各职业的持枪动作由程序驱动。
+
 ## 11.0 封锁海岸主视觉（旧版提示词）
 
 Create an original widescreen cinematic key-art background for the interactive main menu of a premium Chinese co-op survival extraction videogame. Landscape 16:9 composition, full bleed, absolutely NO text, no logo, no letters, no UI, no watermarks, no borders. Photorealistic AAA game environmental concept painting with tactile matte film texture, grounded and sober, a dramatic evacuation from a quarantined industrial container dock. One visually iconic adult rescue operator fills the center-right of the frame, seen from behind at a three-quarter angle, distinct helmet and hood with a weathered burnt-orange cloth armband, respirator profile rim lit, oversized heavily worn technical black rescue backpack with a single white cross patch, industrial straps, radio aerials and climbing carabiners, wet canvas field jacket, holds a lowered compact fictional rifle. The operator looks out at the port. Hero head at about x 63% y 26%, boots cropped by bottom edge, with a crisp strong silhouette against bright mist. A much smaller teammate in the middle distance runs into fog. Deep layered silhouettes of port cranes, a tiny distant rescue helicopter above in sky, menacing scattered infected outlines behind a collapsing wire fence, container silhouettes, wet concrete catching the light of one orange-red flare with windblown luminous vermilion smoke at center, cold gray-green marine fog backlit by a pale overcast sky. Leftmost 36 percent mostly charcoal black negative space of the shadowed edge of a hangar with faint atmospheric texture, intended to hold menu typography added separately. Far right background muted cool dark cargo containers. Desaturated graphite, silver and deep gray-green palette accented by the single fierce orange flare. Sharp crafted art direction, rain glints, painterly photoreal blockbuster poster, nuanced values and controlled highlights. Avoid glossy plastic, cartoon, fantasy armor, neon, collage, typography.

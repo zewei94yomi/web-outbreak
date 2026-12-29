@@ -448,14 +448,28 @@
         break;
       case 'hit': case 'kill': {
         const dead=e.type==='kill',weight=Math.min(1.55,e.force||1);
+        // One body landing per volley, even for a point-blank pellet fan.
+        if(e.blast>0&&allow('bodyFall',.19)){
+          const delay=.19+e.blast*.0019;
+          const side=clamp((e.x-p.x+e.blast*Math.cos(e.pushDir??e.dir))/365,-.86,.86);
+          sample('drop',.26*level,side,.71*spread(.05),delay,far);
+          tone(98,37,.16,.14*level,delay,side);
+        }
         if(!allow(e.type+(self?'Local':'World'),self?.059:.135))break;
         // Short transient, body resonance and a delayed, wetter tail. Use
         // separate rate limits so a teammate cannot suppress local feedback.
-        emit(e.id%2?'hitA':'hitB',(self?.43:.24),spread(.13)*(1.26-weight*.23));
+        const head=e.zone==='head';
+        emit(e.id%2?'hitA':'hitB',(self?.43:.24),spread(.13)*(head?1.31:1.26-weight*.23));
         if(dead||weight>1.38)emit('splatter',dead?.38:.2,spread(.18),.029);
         if(self){
           tone(dead?153:197,dead?39:55,.125+.044*weight,.18*weight*level,.006,pan);
-          if(dead&&allow('confirm',.12))tone(1550,760,.075,.055,.029,pan*.4);
+          if(head&&allow('headCrack',.105)){
+            emit('bolt',.24,1.82*spread(.07),.011);
+            tone(2180,720,.064,.054,.017,pan*.4);
+          }else if(e.cripple&&allow('knees',.19)){
+            emit('gear',.27,.83*spread(.08),.08);
+            emit('step3',.31,.66,.161);
+          }else if(dead&&allow('confirm',.12))tone(1550,760,.075,.055,.029,pan*.4);
           if(e.weak&&allow('armourCrack',.14))emit('bolt',.3,1.39,.012);
         }
         break;
