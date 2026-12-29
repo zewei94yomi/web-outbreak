@@ -15,31 +15,41 @@ globalThis.createEquipment=(T,scene,port)=>{
     scene.add(mesh);batches[key]=mesh;
   }
   const cube=new T.BoxGeometry();
-  batch('box',560,cube,armor);batch('line',300,cube,on,false);
-  batch('pipe',144,new T.CylinderGeometry(.5,.5,1,12),armor);
-  batch('shadow',124,new T.PlaneGeometry(),new T.MeshBasicMaterial({
+  batch('box',660,cube,armor);batch('line',420,cube,on,false);
+  batch('pipe',380,new T.CylinderGeometry(.5,.5,1,12),armor);
+  batch('shadow',172,new T.PlaneGeometry(),new T.MeshBasicMaterial({
     map:port.halo,color:0x000307,transparent:true,depthWrite:false,opacity:.98,polygonOffset:true,polygonOffsetFactor:-2
   }),false);
   batches.shadow.renderOrder=1;
   batch('wash',100,new T.PlaneGeometry(),new T.MeshBasicMaterial({
     map:port.halo,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.72
   }),false);
-  const surfaces=[];
-  for(let i=0;i<4;i++){
-    const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,
-      blending:T.AdditiveBlending,uniforms:{time:{value:0}},
-      vertexShader:`varying vec3 norm;varying vec3 sight;varying vec2 st;
-        void main(){vec4 pos=modelViewMatrix*vec4(position,1.);
-        norm=normalMatrix*normal; sight=-pos.xyz;st=uv;gl_Position=projectionMatrix*pos;}`,
-      fragmentShader:`varying vec3 norm;varying vec3 sight;varying vec2 st;uniform float time;
-        void main(){float f=pow(1.-abs(dot(normalize(norm),normalize(sight))),2.5);
-          float bands=smoothstep(.84,1.,sin(st.y*160.-time*3.));
-          float pulse=smoothstep(.8,1.,sin(st.y*14.-time*3.));
-          gl_FragColor=vec4(.18,.76,1.,.045+f*.66+.03*bands+.055*pulse);}`
-    });
-    const mesh=new T.Mesh(new T.SphereGeometry(1,36,16,0,tau,0,Math.PI*.5),mat);
-    mesh.visible=false;mesh.renderOrder=4;scene.add(mesh);surfaces.push(mesh)
+  // All deployables share one chamfered armour batch. The narrow top bevel
+  // catches the key light, the lower one stays in shadow even on low settings.
+  function casing(){
+    const corners=[[.32,.5],[.5,.32],[.5,-.32],[.32,-.5],[-.32,-.5],[-.5,-.32],[-.5,.32],[-.32,.5]];
+    const points=[],color=[],faces=[];
+    let n=0;
+    for(const [y,r,shade] of [[-.5,.85,.42],[-.3,1,.78],[.3,1,1],[.5,.88,1.18]]){
+      for(const [x,z] of corners){
+        points.push(x*r,y,z*r);color.push(shade,shade,shade);
+        if(n>=8){
+          const i=n-8,j=n%8===7?i-7:i+1;
+          faces.push(i,j,j+8,i,j+8,n)
+        }
+        n++
+      }
+    }
+    for(let i=1;i<7;i++)faces.push(0,i+1,i,24,i+24,i+25);
+    const geom=new T.BufferGeometry();
+    geom.setAttribute('position',new T.Float32BufferAttribute(points,3));
+    geom.setAttribute('color',new T.Float32BufferAttribute(color,3));
+    geom.setIndex(faces);geom.computeVertexNormals();
+    return geom
   }
+  batch('case',240,casing(),new T.MeshStandardMaterial({
+    vertexColors:true,flatShading:true,roughness:.55,metalness:.31
+  }));
   function start(x,y,z,a=0,rx=0,rz=0,scale=1){
     root.position.set(x,y,z);root.rotation.set(rx,a,rz,'YXZ');root.scale.setScalar(scale);root.updateMatrix()
   }
@@ -471,11 +481,209 @@ globalThis.createEquipment=(T,scene,port)=>{
       port.glow.point(x-9,60+surface(x,z),z,45,color,.82+.18*Math.sin(t*6))
     }
   }
+  // +X is forward. Feet follow the local ramp. Telescopic heads stay plumb,
+  // keeping emitter coordinates identical to those used by the effect passes.
+  const panel=(...a)=>shape('case',...a),sides=[-1,1];
+  const brass=0xd18a39,alloy=0xa6b5ba,slate=0x344958,ink=0x101923,yellow=0xffab34;
+  const ease=(t,d)=>{
+    const u=Math.max(0,Math.min(1,t/d));
+    return u*u*(3-2*u)
+  };
+  const stand=new T.Matrix4(),spin=new T.Matrix4();
+  function footplate(f,w,d,col){
+    onGround(f.x,f.y);
+    shadow(0,0,w,d);spill(0,0,w*.75,d*.75,col);
+    stand.copy(root.matrix);
+    return root.position.y
+  }
+  function pivot(a){
+    root.matrix.multiplyMatrices(stand,spin.makeRotationY(a))
+  }
+  function sentry(s,f,t){
+    const age=8-f.ttl,y=footplate(f,101,89,0x134047);
+    let shot;
+    for(let i=(s.events?.length||0)-1;i>=0;i--){
+      const e=s.events[i];
+      if(e.weapon==='turret'&&!e.remote&&e.by===f.by&&e.id>f.id){shot=e;break}
+    }
+    // Use the actual projectile event to kick the breech. Track only the
+    // target acquired by the simulation until it fires its next round.
+    const dt=shot?Math.max(0,s.t-shot.t):1;
+    const kick=t?5*ease(dt,.038)*Math.exp(-Math.max(0,dt-.038)*20):0;
+    let a=f.a;
+    if(t&&shot){
+      const q=s.zombies.find(o=>o.id===shot.target);
+      if(q){
+        const d=Math.atan2(q.y-f.y,q.x-f.x)-a;
+        a+=Math.atan2(Math.sin(d),Math.cos(d))*ease(dt-.04,.12)
+      }
+    }
+    const legs=t?ease(age,.28)*ease(f.ttl,.23):1;
+    const reach=16+16*legs;
+    for(let j=0;j<4;j++){
+      pivot(.68+tau*j/4);
+      const tilt=Math.atan2(-10,reach-7);
+      panel((reach+7)/2,10,0,Math.hypot(10,reach-7),7,8,slate,0,tilt);
+      pipe((reach+7)/2,13.4,0,2.5,Math.hypot(10,reach-7),2.5,alloy,0,tilt-Math.PI/2);
+      panel(reach,3,0,12,6,11,ink);
+      panel(reach,6,0,10,3,9,brass);
+      pipe(reach-1,7,0,4,10,4,gray,0,0,Math.PI/2);
+      shadow(reach,0,28,19)
+    }
+    // The cannon can fire on its first and last deployed tick. Never lower it
+    // mid-shot, even when the rest of the chassis is still unfolding.
+    const lift=t&&!shot?ease(age,.3)*ease(f.ttl,.2):1;
+    const h=20+15*lift;
+    start(f.x,y,f.y,-a);
+    pipe(0,5,0,27,10,27,ink);
+    pipe(0,10,0,29,4,29,slate);
+    pipe(0,12,0,24,2,24,brass);
+    pipe(0,(h-6)/2+5,0,15,h-14,15,steel);
+    pipe(0,h-11,0,27,6,27,jet);
+    pipe(0,h-7,0,25,3,25,steel);
+    // A coaxial rail rides on a bearing. The muzzle is 43 ahead and 35 up.
+    panel(-3,h,0,29,15,20,slate);
+    panel(-2-kick,h+6,0,26,4,15,steel);
+    panel(12,h,0,10,12,14,jet);
+    pipe(26-kick,h,0,5.5,30,5.5,ink,0,Math.PI/2);
+    pipe(20-kick,h,0,8,15,8,steel,0,Math.PI/2);
+    for(let j=0;j<4;j++)pipe(17.5-kick+j*2.6,h,0,8.6,1.4,8.6,jet,0,Math.PI/2);
+    pipe(38-kick,h,0,8,8,8,gray,0,Math.PI/2);
+    pipe(41-kick,h,0,8.5,2,8.5,brass,0,Math.PI/2);
+    pipe(42-kick,h,0,6,2,6,jet,0,Math.PI/2);
+    for(const sign of sides){
+      panel(2,h,sign*11,19,15,4,0x7b919b,0,0,sign*.22);
+      box(3,h+1,sign*13,8,3,1,ink);
+      light(4,h+1,sign*13.6,5,1.35,1,cyan);
+      box(-3,h+7,sign*9,5,2,4,yellow);
+    }
+    // Belt box, visible brass links and a stabilised rangefinder.
+    panel(-11,h-1,12,15,17,10,0x716149);
+    panel(-11,h+7,12,16,4,11,0xc79442);
+    for(let j=0;j<5;j++)pipe(-16+j*2.5,h+9.3,10,1.75,8,1.75,0xffc063,0,0,Math.PI/2);
+    panel(-8,h+11,0,13,7,13,ink);
+    panel(-8,h+14,0,15,2.5,14,alloy);
+    light(-1.3,h+11,0,1,3.6,8,cyan);
+    light(-8,h+15.4,0,6,.65,3,cyan);
+    for(let j=0;j<3;j++)box(1+j*2.7-kick,h+8,0,1.5,1,9,jet);
+    pipe(-12,h+8,-9,1.3,21,1.3,jet);
+    light(-12,h+19,-9,2,2,2,shot?yellow:cyan);
+    port.glow.point(f.x,y+h+12,f.y,26,0x5cd9ff,.5)
+  }
+  function arcTrap(f,t){
+    const y=footplate(f,93,68,0x00457b),age=8-f.ttl;
+    const open=t?ease(age,.26)*ease(f.ttl,.28):1;
+    panel(0,5,0,46,10,21,ink);
+    panel(0,10,0,48,5,19,steel);
+    panel(0,14,0,18,9,19,slate);
+    for(let j=-1;j<=1;j++)light(j*4,18.6,0,2,.7,9,cyan);
+    for(const k of sides){
+      panel(0,5,k*(10+8*open),25,7,6,slate);
+      for(let j=-1;j<=1;j++)box(j*7,5,k*(10+8*open),2.5,7.5,6.45,brass,0,-.32);
+      panel(0,4,k*10,14,5,17,jet);
+      shadow(0,k*15,39,22);
+    }
+    start(f.x,y,f.y);
+    for(const k of sides){
+      // Ribbed ceramic insulators with a conducting cap at (±17,43,0).
+      const x=17*k,h=29+14*open;
+      pipe(x,13,0,17,9,17,ink);
+      pipe(x,17,0,18,4,18,brass);
+      pipe(x,(h+17)/2,0,8,h-17,8,steel);
+      for(let j=0;j<4;j++){
+        const q=19+(h-23)*j/4;
+        pipe(x,q,0,14-j*.5,1.9,14-j*.5,0x154870);
+        light(x,q+1.1,0,8.4,1.2,8.4,cyan)
+      }
+      pipe(x,h-4,0,14,4,14,jet);
+      pipe(x,h-1,0,11,3,11,alloy);
+      pipe(x,h+1,0,6,2,6,brass);
+      light(x,h+2.2,0,4,.8,4,0xe5ffff);
+      panel(x+k*6,16,0,4,18,15,slate,0,k*.23*open);
+      box(x+k*4,24,0,4,2,12,yellow);
+      port.glow.point(f.x+x,y+h,f.y,35,0x42dcff,.82+.14*Math.sin(t*12))
+    }
+  }
+  function relay(f,t){
+    const y=footplate(f,78,72,0x155542),age=6-f.ttl;
+    const open=t?ease(age,.31)*ease(f.ttl,.22):1;
+    for(let j=0;j<3;j++){
+      pivot(tau*j/3+.22);
+      const r=12+10*open;
+      panel(r/2,8,0,r,6,6,slate,0,-.42);
+      panel(r,3,0,12,5,9,ink);
+      panel(r,6,0,7,3,7,alloy);
+      shadow(r,0,20,21)
+    }
+    start(f.x,y,f.y);
+    pipe(0,9,0,25,13,25,0x1c433f);
+    pipe(0,14,0,26,4,26,alloy);
+    pipe(0,17,0,22,3,22,jet);
+    const h=30+18*open;
+    pipe(0,(h+11)/2,0,8,h-17,8,steel);
+    pipe(0,21,0,16,6,16,0x177868);
+    pipe(0,25,0,13,3,13,brass);
+    for(let k=0;k<4;k++){
+      const a=k*tau/4;
+      light(Math.cos(a)*5,(h+16)/2,Math.sin(a)*5,2,h-26,2,green)
+    }
+    // A rising split waveguide rotates about the stationary +48 lens.
+    const yaw=t?age*3:0;
+    start(f.x,y,f.y,yaw);
+    pipe(0,h-7,0,14,8,14,jet);
+    pipe(0,h-3,0,17,3,17,alloy);
+    pipe(0,h-1,0,13,2,13,0x259577);
+    light(0,h,0,8,1,8,0xacffdf);
+    for(const k of sides){
+      const dx=k*(8+10*open);
+      panel(dx*.5,h-9,0,Math.abs(dx),4,5,gray);
+      panel(dx,h-6,0,6,17,13,0x367b6c,0,-k*.24);
+      for(const sign of sides)light(dx,h-6,sign*6.5,2,10,1,green,0,-k*.24);
+      panel(dx+k*2,h+1.5,0,7,4,14,alloy,0,-k*.24);
+      light(dx+k*2,h+3.6,0,4,1,8,green,0,-k*.24);
+      port.glow.point(f.x+Math.cos(yaw)*dx,y+h,f.y-Math.sin(yaw)*dx,17,green,.65);
+    }
+    port.glow.point(f.x,y+h,f.y,49,0x56ffbb,.79+.16*Math.cos(t*6))
+  }
+  function ram(f,t){
+    const y=footplate(f,104,104,0x7d330a),age=6-f.ttl;
+    const open=t?ease(age,.24)*ease(f.ttl,.23):1;
+    // Impacts at elapsed times 0, 2 and 4 s. Charge the next stroke only
+    // when the simulation will actually send another repulse.
+    const phase=age%2,impact=t?1-ease(phase,.28):0;
+    const charge=t&&age<4?ease(phase-1.46,.54):0;
+    for(let j=0;j<4;j++){
+      pivot(j*tau/4+.57);
+      const r=22+13*open+4*impact;
+      panel(r/2,8,0,r,8,9,jet,0,-.19);
+      panel(r*.5,12,0,r*.78,4,7,steel,0,-.16);
+      pipe(r-4,8,0,8,16,8,ink,0,0,Math.PI/2);
+      panel(r,5,0,15,9,19,slate);
+      panel(r-1,10,0,13,6,20,brass,0,-.26);
+      for(const k of sides)box(r-1,13,k*4,11,1,3,ink,.18,-.26);
+      const top=11+5*open;
+      panel(r+4,top,0,5,16+5*open,15,slate,0,-.24);
+      panel(r+6,top+6,0,7,4,17,ink,0,-.24);
+      light(r+6,top+8+3*open,0,3,1.6,12,yellow,0,-.24);
+      for(const k of sides)box(r+4.5,top,k*7.5,3,10,1.5,brass,0,-.24);
+      shadow(r,0,34,28)
+    }
+    start(f.x,y,f.y);
+    const h=23+10*charge-7*impact;
+    pipe(0,8,0,34,16,34,ink);
+    pipe(0,12,0,35,6,35,brass);
+    pipe(0,(h+12)/2,0,21,h-12,21,alloy);
+    pipe(0,h-4,0,26,5,26,jet);
+    pipe(0,h,0,30,5,30,steel);
+    pipe(0,h+3,0,23,2,23,ink);
+    pipe(0,h+5,0,15,3,15,brass);
+    light(0,h+7,0,10,1,10,yellow);
+    port.glow.point(f.x,y+h+7,f.y,51,0xff9023,.48+charge*.61+impact*.85)
+  }
   let lastTime=0;
   function begin(){
     hull.visible=beam.visible=false;
     for(const mesh of Object.values(batches))mesh.count=0;
-    for(const surface of surfaces)surface.visible=false;
   }
   function finish(){
     for(const mesh of Object.values(batches)){
@@ -489,7 +697,6 @@ globalThis.createEquipment=(T,scene,port)=>{
   }
   function update(s,t,preview){
     lastTime=t;begin();
-    let dome=0;
     surface=!preview&&Charts.large(s)?Terrain.height:flat;
     for(const p of s.players)if(p.connected!==false){onGround(p.x,p.y);shadow(0,0,82,62)}
     for(const p of s.rivals||[]){onGround(p.x,p.y);shadow(0,0,82,62)}
@@ -511,16 +718,11 @@ globalThis.createEquipment=(T,scene,port)=>{
         light(0,y,9,4,12,1,white);light(0,y,9,13,4,1,white);
         port.glow.point(d.x,11+surface(d.x,d.y),d.y,39,green,.56)
       }
-      for(const f of s.fields){
-        if(f.type==='shield'&&dome<4){
-          const field=surfaces[dome++];field.visible=true;onGround(f.x,f.y);field.position.copy(root.position);field.quaternion.copy(root.quaternion);
-          field.scale.set(f.r,93,f.r);field.material.uniforms.time.value=t;
-        }else if(f.type==='turret'){
-          onGround(f.x,f.y,-f.a);shadow(0,0,72,56);
-          pipe(0,6,0,28,12,28,dark);pipe(0,14,0,23,7,23,steel);
-          box(0,21,0,22,13,19,gray);light(0,27,0,11,3,10,cyan);
-          for(const i of [-1,1])box(14,21,5*i,27,4,4,jet)
-        }
+      for(const f of s.fields)if(f.type==='turret')sentry(s,f,t);
+      for(const f of s.gadgets||[]){
+        if(f.type==='arc')arcTrap(f,t);
+        else if(f.type==='decoy')relay(f,t);
+        else if(f.type==='shock')ram(f,t)
       }
       const node=s.station;
       for(const chest of s.chests||[])cache(chest,t);

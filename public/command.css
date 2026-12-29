@@ -519,3 +519,22 @@ button.primary:after{display:none}
  #home #dossier{height:48px}
  #home #modes button{height:32px}
 }
+
+/* The hue of an active skill matches its in-world light. */
+#powers[data-role=guard] #skill{--tint:#76cdff}
+#powers[data-role=guard] #tactic{--tint:#ffb55b}
+#powers[data-role=medic] :is(#skill,#tactic){--tint:#71efba}
+#powers[data-role=engineer] #skill{--tint:#ffd492}
+#powers[data-role=engineer] #tactic{--tint:#91c2ff}
+#powers[data-role=assault] #tactic{--tint:#ff844c}
+#play #powers button.sustained{border-color:#83919066}
+#play #powers button.sustained:before{
+  width:var(--live);height:3px;z-index:3;
+  background:repeating-linear-gradient(90deg,var(--tint) 0 9px,transparent 9px 11px);
+  filter:drop-shadow(0 1px 3px color-mix(in srgb,var(--tint) 43%,transparent))
+}
+#play #powers button.sustained:after{
+  height:100%;background:linear-gradient(175deg,color-mix(in srgb,var(--tint) 22%,transparent),#0712178c 64%)
+}
+#play #powers button.sustained span{color:var(--tint)}
+#play #powers button.sustained b{color:white}

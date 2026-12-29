@@ -7,7 +7,7 @@ const c=overlay.getContext('2d'),T=window.THREE,colors=old.colors;
 const sunHaze=T&&new T.Color(0xe66836),nightHaze=T&&new T.Color(0x061632);
 const tau=Math.PI*2,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 const compact=matchMedia('(pointer: coarse)').matches;
-let enabled=false,started=false,motion=true,renderer,scene,menu,cam,port,actors,gear,ordnance,fort,depart=0;
+let enabled=false,started=false,motion=true,renderer,scene,menu,cam,port,actors,gear,ordnance,fields,kinetics,fort,depart=0;
 let w=0,h=0,dpr=1,scale=1,cx=600,cz=425,px=0,pz=0,prev=0,shake=0,red=0;
 let previous=new Map(),fx=[],blood=[],previewing=false;
 let factor=1,frames=0,slow=0,low=false,preset='auto';
@@ -17,7 +17,6 @@ let co=Math.cos(tilt),sn=Math.sin(tilt),terrain=false,base=0;
 const ground=(x,z)=>terrain?Terrain.height(x,z):0;
 function glow(x,y,z,...args){port.glow.point(x,y+ground(x,z),z,...args)}
 const height={normal:49,fast:38,tank:72,boss:110,spitter:56};
-const light={engineer:'#65deff',guard:'#ffa061',medic:'#7cffc5',assault:'#ffcf78',turret:'#60ffed'};
 function fallback(error){
   if(error)console.warn('WebGL unavailable, using the tactical map',error);
   enabled=false;started=true;document.documentElement.classList.remove('webgl');
@@ -47,6 +46,8 @@ function init(){
     scene.add(lamp,lamp.target,flare);
     port=buildPort(T,scene,low);actors=createActors(T,scene);gear=createEquipment(T,scene,port);
     ordnance=createOrdnance(T,scene,port);
+    fields=createSkillFields(T,scene,port);
+    kinetics=createKinetics(T,scene,port);
     enabled=true;resize();
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();fallback()});
     canvas.addEventListener('webglcontextrestored',()=>{enabled=true;reset()});
@@ -69,13 +70,13 @@ function quality(mode){
 }
 function reset(){
   init();if(!enabled){old.reset();return}
-  fx=[];blood=[];previous.clear();actors.reset();ordnance.reset();prev=shake=red=depart=0;
+  fx=[];blood=[];previous.clear();actors.reset();ordnance.reset();fields.reset();kinetics.reset();prev=shake=red=depart=0;
   window.Stronghold?.reset();fort?.hide();
   previewing=false;inside=0;frames=slow=0;resize()
 }
 function event(e,id){
   if(!enabled)return old.event(e,id);
-  actors.event(e,id);ordnance.event(e);
+  actors.event(e,id);ordnance.event(e);fields.event(e);kinetics.event(e,id);
   window.Stronghold?.event(e);
   if(e.type==='hurt'&&e.target===id){red=1;shake=6}
   if(e.type==='shot'&&e.heavy&&e.by===id)shake=Math.max(shake,1.45);
@@ -208,21 +209,13 @@ function overlayWorld(s,me,t,input){
   const chest=Charts.nearestChest(s,me);
   if(chest)edge(chest,'宝箱 '+Math.ceil(chest.left)+'s','#ffda6b',30);
   if(s.crisis?.type==='drop')edge(s.crisis,'空投','#65ffca',24);
-  for(const f of s.fields){
-    const shield=f.type==='shield';
-    circle(f.x,f.y,shield?f.r:24,shield?'#76dfff':'#80ffdc',2,f.ttl/(shield?4:8));
-  }
   for(const hazard of [...s.hazards,...s.strikes]){
     const {x,y:z,r,ttl,duration,type}=hazard,p=clamp(1-ttl/duration,0,1);
     const color=!type?'#42e9ff':type==='acid'?'#cfff45':'#ff5137';
-    circle(x,z,r,color+'29',1,1,true);circle(x,z,r,'#061622aa',5);circle(x,z,r,color,2);
-    circle(x,z,r-4,color,4,p);circle(x,z,p*r,color+'aa',1.5);
+    // Keep this outline visible over scenery, even for a strike behind a wall.
+    circle(x,z,r,'#0616229c',3.4);circle(x,z,r,color,1.35);
+    circle(x,z,r-4,color,2.7,p);
     const [u,v]=project(x,z);label(type?'!':'空袭',u,v+scale*r*sn*.7,color,type?18:13);
-    if(type)continue;
-    const high=440*(1-p*p),dx=-177;
-    const a=project(x+dx*(1-p),z,high),b=project(x+dx*(1-p+.18),z,high+70);
-    line(a,b,color+'55',6);line(a,b,color,1.8);
-    glow(x+dx*(1-p),high,z,54,parseInt(color.slice(1),16),1.3)
   }
   for(const z of s.zombies){
     const [x,v]=project(z.x,z.y,height[z.type]+10),scale=magnification(z.x,z.y,height[z.type]*.55);
@@ -263,12 +256,6 @@ function overlayWorld(s,me,t,input){
     if(st&&st.carrier===p.id)label('携带电池',x,y-28,'#ffca63',12);
     if(p.search)bar(x,b+scale*23,p.search,'#82faff',65);
     else if(p.reload)bar(x,b+scale*23,1-p.reload/p.reloadMax,'#ffcd62');
-    if(p.burst>0){
-      const dx=Math.cos(p.a),dy=Math.sin(p.a);
-      glow(p.x+32*dx,38,p.y+32*dy,58,0xff6415,.56);
-      circle(p.x,p.y,31,'#ff8c49',2,p.burst/6);
-    }
-    if(p.boost>0)glow(p.x,25,p.y,75,0xff9023,.35)
   }
   for(const r of s.rivals||[]){
     const col='#ff675d',[x,y]=project(r.x,r.y,72);
@@ -307,102 +294,30 @@ function overlayWorld(s,me,t,input){
   old.civicLabels(c,s,me,project,1,t,fx);
   if(red>0){c.fillStyle='rgba(255,33,9,'+red*(motion?.18:.08)+')';c.fillRect(0,0,w,h)}
 }
-function arc(a,b,seed,width){
-  const dx=b[0]-a[0],dy=b[1]-a[1],d=Math.hypot(dx,dy)||1;
-  const n=clamp(Math.ceil(d/13),4,42);
-  c.beginPath();c.moveTo(...a);
-  for(let j=1;j<n;j++){
-    const u=j/n,r=(Math.sin(seed+j*71)+.59*Math.sin(j*161))*Math.sin(u*Math.PI)*Math.min(21,d*.104);
-    c.lineTo(a[0]+dx*u+dy*r/d,a[1]+dy*u-dx*r/d)
-  }
-  c.lineTo(...b);
-  c.strokeStyle='#00c8ff55';c.lineWidth=width*6;c.stroke();
-  c.strokeStyle='#46e6ff';c.lineWidth=width*2.5;c.stroke();
-  c.strokeStyle='#f7feff';c.lineWidth=width;c.stroke()
-}
+// The HUD only carries information. Light, tracers, blast volumes and
+// deployed fields are depth-tested against the living scene in WebGL.
 function particles(e,d,me){
-  const {type,x,y:z,x2,y2,weapon}=e;
+  const {type,x,y:z}=e;
   c.globalAlpha=Math.max(0,1-d*1.24);
-  if(type==='shot'){
-    const color=e.heavy?'#ffa237':e.ember?'#ff5819':({rail:'#85faff',saw:'#ffbf54',frag:'#ff743e'})[e.special]||light[weapon]||'#ffe597',h=weapon==='turret'?23:39;
-    const l=Math.max(1,Math.hypot(x2-x,y2-z)),u=(x2-x)/l,v=(y2-z)/l,dist=Math.min(l*.8,e.heavy?59:e.pistol?19:weapon==='engineer'?43:33);
-    const ax=x+u*dist,az=z+v*dist,a=project(ax,az,h),b=project(x2,y2,29);
-    c.globalAlpha=Math.max(0,1-7*d);
-    if(e.heavy){
-      // The broad amber trail decays behind a bright moving tracer.
-      const u=Math.min(1,.52+d*8),dx=b[0]-a[0],dy=b[1]-a[1];
-      const tip=[a[0]+dx*u,a[1]+dy*u];
-      line(a,tip,'#ff6b224f',9);
-      line([a[0]+dx*(u-.35),a[1]+dy*(u-.35)],tip,'#ffe264',4);
-      glow(ax,h,az,130,0xff8224,c.globalAlpha*1.23);
-    }
-    line(a,b,color+'6f',weapon==='engineer'?6:3);line(a,b,'#fffadd',1.1);
-    if(weapon==='guard'&&!e.special)for(const s of [-1,1])line(a,project(x2+s*v*25,y2-s*u*25,24),color,1.1);
-    glow(ax,h,az,83,parseInt(color.slice(1),16),c.globalAlpha*1.6);
-    glow(x2,28,y2,44,0xffb84c,c.globalAlpha);
-  }else if(type==='hit'||type==='kill'||type==='hurt'){
+  if(type==='hit'||type==='kill'||type==='hurt'){
     const hurt=type==='hurt',color=hurt?'#ff6c54':type==='hit'?'#ffdf9c':'#ff914c';
     const [a,b]=project(x,z,43+55*d);
     if((e.by===me.id||hurt&&e.target===me.id)&&e.amount&&d<.64)label((hurt?'−':'')+e.amount,a+9,b,color,13);
-    if(d<.33){
-      for(let j=0;j<6;j++){
-        const q=j*2.4+e.id,y=24+d*(j*31+38)-240*d*d;
-        glow(x+Math.cos(q)*d*107,y,z+Math.sin(q)*d*107,11,0xff9146,1-d*3)
-      }
-    }
-  }else if(type==='zap'){
-    c.globalAlpha=Math.max(0,1-d*4);
-    if(c.globalAlpha>0)for(const hit of e.links){
-      arc(project(x,z,32),project(hit.x,hit.y,22),e.id+(motion?Math.floor(d*15):0),1.2);
-      glow(hit.x,21,hit.y,70,0x65e8ff,c.globalAlpha);
-    }
-  }else if(type==='tactic'||type==='interrupt'){
-    c.globalAlpha=Math.max(0,1-d*1.2);
-    const [a,b]=project(x,z,(type==='tactic'?113:92)+38*d);
-    label(type==='tactic'?Abilities.tactics[e.kind].name:'打断',a,b,light[e.kind]||'#94ffcf',13)
+  }else if(type==='interrupt'){
+    const [a,b]=project(x,z,84+38*d);
+    label('打断',a,b,'#94ffcf',13)
   }else if(type==='belt'){
     const [a,b]=project(x,z,98+44*d);
     circle(x,z,47*d,'#ffe685',2);
     label('弹链送达',a,b,'#ffd466',14)
-  }else if(type==='frenzy'||type==='repulse'){
-    const col=type==='frenzy'?'#dc72ff':'#ffc363';
-    c.globalAlpha=Math.max(0,1-d*1.85);
-    const r=e.r*Math.min(1,d*3.5);
-    circle(x,z,r,col+'40',13);circle(x,z,r,col,2);
-    glow(x,20,z,137,parseInt(col.slice(1),16),c.globalAlpha)
-  }else if(type==='pounce'){
-    c.globalAlpha=Math.max(0,1-d*2.6);
-    line(project(x,z,17),project(x2,y2,17),'#ff584785',7)
-  }else if(type==='chain'){
-    const end=project(x,z,24),seed=e.id+(motion?Math.floor(d*16):0);
-    c.globalAlpha=Math.max(0,1-d*1.7);
-    arc([end[0]+44,-32],end,seed,2.5);
-    glow(x,42,z,286,0x30dfff,1.75*c.globalAlpha);
-    let source=end;
-    for(const [j,pos] of e.links.entries()){
-      const b=project(pos.x,pos.y,34);
-      arc(source,b,seed+j,1.7);source=b;
-      glow(pos.x,33,pos.y,85,0x45faff,1.65*c.globalAlpha);
-    }
-    circle(x,z,e.r*Math.min(d*3,1),'#83efff',2)
-  }else if(type==='blast'||type==='strike'){
-    const color=e.effect==='acid'?0xc4ee36:0xff8121;
-    const radius=e.r||100;
-    glow(x,34,z,radius*2.8,color,Math.max(0,2.1-d*4));
-    for(let j=0;j<(e.effect==='ember'?9:32);j++){
-      const r=radius*(.4+.6*Math.sin(j*7))*(1-Math.exp(-d*7));
-      glow(x+Math.cos(j*5)*r,9+d*(150+j*7)-420*d*d,z+Math.sin(j*5)*r,16+16*(j%4),color,1.3-d*1.55)
-    }
-    circle(x,z,radius*Math.min(1,d*4),e.effect==='acid'?'#dfff8a99':'#ffdf8999',2)
-  }else if(type==='dash'){
-    c.globalAlpha=Math.max(0,1-d*3.5);line(project(x,z,27),project(x2,y2,27),'#9cf1ff90',7)
-  }else if(['heal','revive','boost','pulse','shield','turret','battery','relay','online'].includes(type)){
-    const green=['heal','revive','pulse'].includes(type);
-    const color=green?'#75ffaf':type==='boost'?'#ffbf5c':'#77eaff';
-    const [a,b]=project(x,z,78+42*d);
-    circle(x,z,(type==='pulse'?175:84)*Math.min(1,d*2.3),color,2);
-    const msg=type==='heal'?'+'+e.amount:({revive:'救起',boost:'火力激励',shield:'免伤',turret:'炮塔就绪',battery:'拾取电池',relay:'信号已接通',online:'空袭支援'})[type];
-    if(msg)label(msg,a,b,color,14)
+  }else if(type==='heal'||type==='revive'){
+    c.globalAlpha=clamp((.84-d)*3.2,0,1);
+    const [a,b]=project(x,z,100+48*d);
+    label(type==='heal'?'+'+e.amount:'救起',a,b,'#b5ffdb',15)
+  }else if(['battery','relay','online'].includes(type)){
+    const color='#77eaff',[a,b]=project(x,z,78+42*d);
+    circle(x,z,84*Math.min(1,d*2.3),color,2);
+    label(({battery:'拾取电池',relay:'信号已接通',online:'空袭支援'})[type],a,b,color,14);
   }
   c.globalAlpha=1
 }
@@ -429,6 +344,11 @@ function render(s,id,t,dt,preview){
   }
   actors.update(s,id,t,dt);gear.update(s,motion?t*.001:0,preview);
   ordnance.update(s,dt,motion);
+  if(!preview){
+    const lite=preset==='fast'||(preset==='auto'&&(low||factor<.95));
+    fields.update(s,id,t*.001,ground,motion,lite);
+    kinetics.update(s,id,t*.001,dt,ground,motion,lite);
+  }
   if(s.camp&&!fort)fort=Stronghold.create(T,scene,port,low);
   if(fort)fort.update(s,t,motion,project);
   if(!preview)overlayWorld(s,s.players.find(p=>p.id===id),t,s.input);
@@ -453,7 +373,7 @@ function lobby(role,t,staged,covered=false){
 function flyby(){
   if(!enabled||!gear.finale)return false;
   lamp.intensity=flare.intensity=0;depart=performance.now();
-  actors.reset();ordnance.reset();fx=[];blood=[];
+  actors.reset();ordnance.reset();fields.reset();kinetics.reset();fx=[];blood=[];
   fort?.hide();
   c.clearRect(0,0,w,h);
   return true

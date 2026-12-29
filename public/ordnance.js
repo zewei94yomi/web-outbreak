@@ -15,8 +15,8 @@ window.createOrdnance=function(T,scene,port){
     root.scale.set(w,h,d);root.updateMatrix();
     mesh.setMatrixAt(mesh.count,root.matrix);mesh.setColorAt(mesh.count++,tint.setHex(color))
   }
-  // All deployed kit is submitted with the casing batch, including moving
-  // parts. No extra draw calls per survivor, beacon, or mounted station.
+  // Fixed mission emplacements and resupply crates share the casing batch.
+  // Deployed abilities use the articulated equipment in vehicles.js.
   const frame=new T.Object3D(),joint=new T.Matrix4();
   function device(x,y,z,a=0){
     frame.position.set(x,y,z);frame.rotation.y=Math.PI*.5-a;frame.updateMatrix()
@@ -30,37 +30,6 @@ window.createOrdnance=function(T,scene,port){
   }
   function kit(s,time,ground){
     const black=0x131f2a,steel=0x6c8395,yellow=0xfaa537;
-    for(const f of s.gadgets||[]){
-      const {x,y:z,type}=f,y=ground(x,z),a=time*3.1;
-      device(x,y,z);
-      if(type==='arc'){
-        block(0,4,0,29,9,21,black);
-        for(const sign of [-1,1]){
-          block(sign*11,20,0,5,34,5,steel);
-          for(let j=0;j<4;j++)block(sign*11,12+j*5,0,8,3,8,j%2?0x1ebad9:0x114461);
-          block(sign*11,36,0,7,6,7,0xa5ffff);
-          port.glow.point(x,y+36,z+sign*11,36,0x3beeff,.85+.19*Math.sin(a*5))
-        }
-      }else if(type==='decoy'){
-        block(0,6,0,20,13,20,black);
-        block(0,19,0,9,16,9,0x3b9f88);
-        block(0,31,0,2,20,2,steel);
-        device(x,y,z,a);
-        block(0,38,0,22,5,5,0xc9ece8);
-        block(0,23,0,15,3,15,0x55ebaa);
-        for(const sign of [-1,1])port.glow.point(x+sign*9*Math.sin(a),y+38,z-sign*9*Math.cos(a),44,0x49ffbd,1.03)
-      }else{
-        for(let i=0;i<3;i++){
-          device(x,y,z,i*Math.PI*2/3);
-          block(0,5,18,8,8,28,steel,.27);
-          block(0,3,30,14,5,8,yellow);
-        }
-        block(0,12,0,22,24,22,black);
-        block(0,18,0,26,4,26,yellow);
-        block(0,25+Math.cos(a)*4,0,17,8,17,steel);
-        port.glow.point(x,y+26,z,56,0xff9942,.9)
-      }
-    }
     if(s.crisis?.type==='drop'){
       const {x,y:z}=s.crisis,y=ground(x,z);
       device(x,y,z,.24);
