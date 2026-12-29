@@ -241,6 +241,13 @@
     });
   }
 
+  // The thin upper strip tracks active time. A separate counter keeps
+  // displaying the cooldown, even if a teammate refreshes an effect.
+  function uptime(button,remaining,duration) {
+    const running=remaining>0;
+    button.classList.toggle('sustained',running);
+    if(running)button.style.setProperty('--live',(Math.min(1,remaining/duration)*100).toFixed(1)+'%');
+  }
   function power(id, cd, max, disabled) {
     const button = $(id);
     button.disabled = disabled || cd > 0;
@@ -616,6 +623,7 @@
   function update(s, p, send) {
     if (currentRole !== p.role) {
       currentRole = p.role;
+      $('powers').dataset.role=p.role;
       const spec = Game.ROLES[p.role];
       icon($('skill').querySelector('i'),p.role);
       set($('skill').querySelector('span'), spec.skill);
@@ -662,6 +670,9 @@
     const advantage = enemy&&Charts.large(s) ? Math.round(Math.min(20,(Terrain.height(p.x,p.y)-Terrain.height(enemy.x,enemy.y))/3)) : 0;
     const gadget=s.gadgets?.find(item=>item.by===p.id);
     const tactical=p.burst||gadget?.ttl;
+    const field=s.fields.find(f=>f.by===p.id);
+    uptime($('skill'),field?.ttl||(p.role==='assault'&&p.skillCd>0?p.boost:0),field?.type==='shield'?4:field?8:5);
+    uptime($('tactic'),tactical,Abilities.tactics[p.role].duration);
     set($('buffs'), [tactical&&Abilities.tactics[p.role].name+' '+tactical.toFixed(1)+'s', advantage>=4?'高地射程 +'+advantage+'%':'', shield && '免伤 ' + shield.toFixed(1) + 's', p.boost && '射速提升 ' + Math.ceil(p.boost) + 's'].filter(Boolean).join(' · '));
     const down = s.players.find(q => q.connected && !q.hp&&q.raid?.status!=='dead');
     const injured=s.station?.civilians?.filter(v=>v.status==='down').sort((a,b)=>a.bleed-b.bleed)[0];

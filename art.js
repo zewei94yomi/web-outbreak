@@ -293,7 +293,7 @@ for(const [role,len] of Object.entries({assault:19,medic:15,engineer:23,guard:18
 }
 const canvas=$('world'),c=canvas.getContext('2d',{alpha:false});
 let arena,port,dpr=1,scale=1,W=1,H=1,cx=0,cy=0,meX=0,meY=0,flash=0,shake=0,tick=0;
-let live=new Map(),effects=[],vignette;
+let live=new Map(),effects=[],vignette,skills;
 let motion=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const splats=[],hits=new Map(),recoil=new Map();
 function resize(){
@@ -595,14 +595,7 @@ function player(p,t,self){
   }
   circle(0,15,21,'#021016b3',.4);
   c.lineWidth=self?2:1.3;c.strokeStyle=col;c.beginPath();c.ellipse(0,13,24,10,0,0,TAU);c.stroke();
-  if(p.inv>.1||p.shielded)ring(0,-4,32+Math.sin(t*.01)*2,p.shielded?'#78dcffc9':col+'66',p.shielded?2:1.4);
-  if(p.boost>0){
-    glow(0,-4,46,'#ff962e5c');
-    for(const sign of [-1,1]){
-      const y=-5-((t*.017)%18);
-      line(21*sign-4,y,21*sign,y-5,'#ffb242');line(21*sign,y-5,21*sign+4,y,'#ffb242');
-    }
-  }
+  if(p.inv>.1&&!p.shielded)ring(0,-4,32+(motion?Math.sin(t*.01)*2:0),col+'66',1.4);
   if(uphill)weapon();
   c.save();
   if(Math.cos(p.a)<0)c.scale(-1,1);
@@ -613,6 +606,7 @@ function player(p,t,self){
   box(-23,-7,11,5,col);box(-26,-6+Math.round(stride)*2,6,4,shadow[p.slot]);
   c.drawImage(hero,-19,-30,38,44);c.restore();
   if(!uphill)weapon();
+  if(p.boost||p.burst||p.shielded)skills.player(p,p.mounted?55:p.sidearm?23:gun.width*1.8-5);
   c.restore();
   if(p.reload>0){box(x-20,y+28,40,4,ink);box(x-20,y+28,40*(1-p.reload/(p.reloadMax||1.2)),4,'#ffcc52')}
 }
@@ -788,31 +782,11 @@ function strike(h){
   line(x+dx,y-dy,x+dx+62,y-dy-140,'#b8fff78a',6);
   glow(x+dx,y-dy,44,'#74f4ff99');circle(x+dx,y-dy,7,paper);
 }
-function field(f,t){
-  const {x,y,r,a,ttl}=f;
-  if(f.type==='shield'){
-    circle(x,y,r,'#3870ff23');ring(x,y,r,'#6b9bff',2);ring(x,y,r-3,'#78beff66',6);
-    for(let i=0;i<6;i++){
-      const start=i*TAU/6+t*.0005;
-      ring(x,y,r-7,'#80deffab',2,.12,start);
-      const u=x+Math.cos(start)*(r-6),v=y+Math.sin(start)*(r-6);
-      box(u-3,v-3,6,6,'#d8faff');line(u,v,u,v-17,'#82d4ff99');
-    }
-    ring(x,y,r+3,'#beefff',3,ttl/4);
-    // Leave room for the skill controls and personal buff timer.
-    const labelY=(y+r+17-cy)*scale+H/2;
-    if(labelY<H-(H<530?105:135))label('免伤 '+ttl.toFixed(1),x,y+r+17,Math.max(14,11/scale),'#a3e0ff');
-  }else{
-    c.setLineDash([4,18]);ring(x,y,r,'#72e6db4d',2);c.setLineDash([]);
-    ring(x,y,24,ink,3);ring(x,y,24,'#7cfde6',2,ttl/8);
-    c.save();c.translate(x,y);
-    circle(0,9,16,'#05181ea6',.5);box(-16,-8,32,18,ink);
-    box(-14,-6,28,14,'#415668');box(-14,-6,28,4,'#749fb2');
-    for(const j of [-10,0,10]){box(j-2,6,4,8,ink);box(j-2,6,4,3,'#ffac43')}
-    c.rotate(a);box(-11,-10,22,20,ink);
-    for(const j of [-7,1]){box(6,j,21,6,ink);box(9,j+2,15,2,'#91b2c2')}
-    box(-8,-8,16,16,'#527283');box(-8,-8,6,16,'#f9ad45');box(2,-5,3,10,'#72fdfa');
-    glow(4,0,18,'#72fdfa8f');c.restore();
+function field(f,me){
+  skills.device(f);
+  // Inside the field the buff line already shows the remaining immunity.
+  if(f.type==='shield'&&!me.shielded&&(f.y+f.r+17-cy)*scale+H/2<H-(H<530?105:135)){
+    label('免伤 '+f.ttl.toFixed(1),f.x,f.y+f.r+17,Math.max(14,11/scale),'#a3e0ff');
   }
 }
 function medicRange(me,crew){
@@ -897,41 +871,10 @@ function indicators(s,id){
   for(const p of s.players)if(p.id!==id&&p.hp&&p.connected)point(p,p.name,colors[p.slot]);
 }
 
-function lightning(e,d){
-  const {x,y,r}=e;
-  const phase=motion?Math.floor(d*13):0;
-  function bolt(u,v,index){
-    const dx=u-x,dy=v-y,len=Math.hypot(dx,dy)||1,count=Math.max(4,Math.ceil(len/19));
-    c.beginPath();c.moveTo(x,y);
-    for(let i=1;i<count;i++){
-      const f=i/count;
-      const offset=Math.sin(i*47+phase*17+index*31)*Math.sin(f*Math.PI)*(index?11:32)/len;
-      c.lineTo(x+dx*f+dy*offset,y+dy*f-dx*offset);
-    }
-    c.lineTo(u,v);
-    c.strokeStyle='#269fff8c';c.lineWidth=index?7:15;c.stroke();
-    c.strokeStyle='#8affff';c.lineWidth=index?3:6;c.stroke();
-    c.strokeStyle='#efffff';c.lineWidth=index?1:2;c.stroke();
-  }
-  c.save();c.lineJoin='round';
-  c.globalAlpha=clamp(1-d*2.3,0,1);
-  ring(x,y,r*(motion?Math.min(1,Math.sqrt(d*3.5)):1),'#80f7ff',3);
-  glow(x,y,r,'#328dfff0');
-  if(motion)bolt(x+93,y-1.2*H/scale,0);
-  for(let i=0;i<e.links.length;i++){
-    const p=e.links[i];
-    if(motion&&d<(i+1)*.019)continue;
-    bolt(p.x,p.y,i+1);glow(p.x,p.y,54,'#75ffffc9');
-  }
-  glow(x,y,58,'#e4ffffea');
-  c.globalAlpha=clamp(2-d*3.5,0,1);
-  label('协同雷击',x,y-48-(motion?d*40:0),18,'#96ffff');c.restore();
-}
-
 function effect(e,t){
   const d=Math.max(0,t-e.born)*.001;
   const {x,y,x2,y2,type}=e;
-  if(civicEvents.has(type))return;
+  if(civicEvents.has(type)||skills.draw(e,d))return;
   if(type==='shot'){
     const beam=e.weapon==='engineer',shotgun=e.weapon==='guard'&&!e.heavy&&!e.special,tint=e.heavy?'#ffb036':weaponColor[e.weapon]||'#ffca58';
     const len=Math.hypot(x2-x,y2-y)||1,ux=(x2-x)/len,uy=(y2-y)/len;
@@ -947,21 +890,17 @@ function effect(e,t){
     glow(u,v,beam||shotgun?50:34,tint+'cc');c.save();c.translate(u,v);c.rotate(Math.atan2(uy,ux));
     box(-1,-4,11,8,tint);box(-2,-2,16,4,'#ffffbc');box(3,-7,4,14,'#fff4b1');c.restore();
     glow(x2,y2,19,tint+'96');
-  }else if(type==='repulse'||type==='frenzy'){
-    const color=type==='repulse'?'#ffb54d':'#e493ff';
-    c.globalAlpha=clamp(1-d*2,0,1);ring(x,y,e.r*Math.min(1,d*3),color,4)
-  }else if(type==='zap'){
-    c.globalAlpha=clamp(1-d*3.8,0,1);
-    for(const pos of e.links)line(x,y-9,pos.x,pos.y-7,'#79fcff',3)
+  }else if(type==='frenzy'){
+    c.globalAlpha=clamp(1-d*2,0,1);ring(x,y,e.r*Math.min(1,d*3),'#e493ff',4)
   }else if(type==='pounce'){
     c.globalAlpha=clamp(1-d*2,0,1);
     line(x,y,x2,y2,'#fe675390',7)
   }else if(type==='tactic'||type==='interrupt'||type==='belt'){
     c.globalAlpha=clamp(2-3*d,0,1);
     const name=type==='tactic'?Abilities.tactics[e.kind].name:type==='belt'?'弹链送达':'打断';
-    label(name,x,y-69-42*d,14,type==='belt'?'#ffd466':weaponColor[e.kind]||'#8ffbf6')
+    label(name,x,y-69-(motion?42*d:0),14,type==='belt'?'#ffd466':weaponColor[e.kind]||'#8ffbf6')
   }else if(type==='heal'||type==='revive'){
-    c.globalAlpha=clamp(2-2*d,0,1);label(type==='heal'?'+'+e.amount:'救起',x,y-29-d*54,17,'#8cffbe');
+    c.globalAlpha=clamp(2-2*d,0,1);label(type==='heal'?'+'+e.amount:'救起',x,y-68-(motion?d*36:0),17,'#8cffbe');
   }else if(type==='hit'||type==='kill'){
     c.globalAlpha=Math.max(0,1-d*3.8);
     if(d<.06)circle(x,y,10,'#fff2bdaa');
@@ -973,15 +912,11 @@ function effect(e,t){
       c.globalAlpha=Math.max(0,1-d*2.7);
       label(e.amount,x+16*(e.id%3-1),y-16-d*85,15,'#ffd77d');
     }
-  }else if(type==='dash'){
-    c.globalAlpha=Math.max(0,1-d*3);
-    const f=Math.min(1,d/.18),u=x+(x2-x)*f,v=y+(y2-y)*f;
-    line(x,y,u,v,'#67e9ff48',24);line(x,y,u,v,'#9aebff92',4);
-    for(const i of [-1,1])line(x+i*8,y-i*8,u+i*8,v-i*8,'#cff4ff9f');
   }else if(type==='chain'){
-    lightning(e,d);
-  }else if(type==='blast'||type==='rage'||type==='boss'||type==='strike'){
-    const acid=e.effect==='acid',col=type==='strike'?'#8bffe8':acid?'#d0f74f':'#ff713d',r=e.r||98;
+    c.globalAlpha=clamp(2-d*3.5,0,1);
+    label('协同雷击',x,y-48-(motion?d*40:0),18,'#96ffff');
+  }else if(type==='rage'||type==='boss'){
+    const col='#ff713d',r=e.r||98;
     const f=Math.min(1,d/.44);
     c.globalAlpha=1-f;
     circle(x,y,r,col+'55');ring(x,y,r*Math.sqrt(f),col,5);
@@ -991,9 +926,9 @@ function effect(e,t){
       box(x+Math.cos(a)*dist,y+Math.sin(a)*dist-Math.sin(f*Math.PI)*23,6,6,i%2?col:paper);
     }
   }else{
-    const heal=type==='pulse'||type==='online',f=Math.min(1,d/.65);
-    const col=heal?'#78ffac':type==='boost'?'#ffb542':type==='ping'?signalColors[e.kind]:'#74d8ff';
-    const r=type==='pulse'?175:type==='shield'?145:type==='ping'?52:112;
+    const heal=type==='online',f=Math.min(1,d/.65);
+    const col=heal?'#78ffac':type==='ping'?signalColors[e.kind]:'#74d8ff';
+    const r=type==='ping'?52:112;
     c.globalAlpha=1-f;
     ring(x,y,r*(1-(1-f)**3),col,3);
     if(heal){
@@ -1326,24 +1261,7 @@ function tacticsLayer(c,s,t,project,px=1,me,webgl=false){
     c.setLineDash([8*px,5*px]);ringAt(supply.x,supply.y,65,'#7dffb0',2,'#75ff9912');c.setLineDash([]);
     tag('空投补给',supply.x,supply.y,78,'#a9ffd0');
   }
-  for(const f of s.gadgets||[]){
-    const {x,y,r,type}=f,col=type==='arc'?'#5eeaff':type==='shock'?'#ffb357':'#69ffbc';
-    const role=type==='arc'?'engineer':type==='shock'?'guard':'medic';
-    c.setLineDash([10*px,7*px]);ringAt(x,y,r,col+'97',1.4,col+'0c');c.setLineDash([]);
-    ringAt(x,y,22,col,2,null,f.ttl/Abilities.tactics[role].duration);
-    if(type==='decoy'){
-      for(let j=0;j<2;j++){
-        const k=(time*.7+j/2)%1;
-        c.globalAlpha=.68*(1-k);ringAt(x,y,24+(r-24)*k,col,1.4);
-      }
-      c.globalAlpha=1;
-    }else if(type==='arc'){
-      for(let j=0;j<12;j++){
-        const a=j*TAU/12,at=d=>[x+Math.cos(a)*d,y+Math.sin(a)*d];
-        trace([at(r-12),at(r)],col+'b6',1.4)
-      }
-    }
-  }
+  // Both renderers now draw their own device footprints within the scene.
   for(const z of s.zombies){
     const v=z.variant&&Abilities.variants[z.variant],{x,y}=z;
     if(z.pinned||z.furious){
@@ -1479,13 +1397,11 @@ function draw(s,id,t,input){
     plus(x,y-2,9,'#f3ffff');glow(x,y,46,'#93ffbd77');
   }
   tacticsLayer(c,s,t,(x,y,h=0)=>[x,y-h*.67],1/scale,large?me:null);
-  for(const f of s.gadgets||[]){
-    const col=f.type==='arc'?'#5eeaff':f.type==='shock'?'#ffb357':'#69ffbc';
-    box(f.x-11,f.y-10,22,20,ink);box(f.x-7,f.y-14,14,13,col);
-    glow(f.x,f.y-10,31,col+'9d')
-  }
+  skills??=createFlatSkills(c,{box,line,ring,circle,plus,sprite});
+  skills.begin(t,motion,cy-hh);
+  for(const f of s.gadgets||[])if(visible(f,f.r+12))skills.device(f);
   for(const h of s.strikes)strike(h);
-  for(const f of s.fields)field(f,t);
+  for(const f of s.fields)if(visible(f,f.r+28))field(f,me);
   medicRange(me,evacuees.length?crew.concat(s.station.civilians.filter(v=>v.status==='following'||v.status==='down')):crew);
   for(const h of s.hazards)hazard(h,me);
   for(const d of s.drops)medkit(d,t);
@@ -1503,8 +1419,10 @@ function draw(s,id,t,input){
   }
   // A tank in the foreground must not hide the survivor the user controls.
   player(me,t,true);
-  effects=effects.filter(e=>t-e.born<(e.type==='shot'?205:e.type==='heal'||e.type==='revive'?990:650));
-  for(const e of effects)effect(e,t);
+  for(const f of s.fields)if(f.type==='shield'&&visible(f,f.r+28))skills.glass(f);
+  effects=effects.filter(e=>t-e.born<(e.type==='shot'?205:e.type==='pulse'||e.type==='heal'||e.type==='revive'?990:650));
+  // Keep long tracers even when their muzzle starts outside the viewport.
+  for(const e of effects)if(e.x2!=null||visible(e,Math.max(270,e.r||0)))effect(e,t);
   for(const r of rivals){
     const p=next.get('p'+r.id);
     if(!p||!visible(p,60))continue;
