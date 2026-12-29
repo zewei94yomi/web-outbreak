@@ -1,0 +1,430 @@
+// Extraction inventory. Profiles own the warehouse and the next deployment.
+// Once the deployment is debited, only the host simulation owns field items.
+;(function(){
+  'use strict';
+  const node=typeof module!=='undefined'&&module.exports;
+  const T=node?require('./terrain.js'):globalThis.Terrain;
+  const capacity=12,radius=95,bleedTime=20;
+  const slots={optic:'瞄具',barrel:'枪口',mag:'弹匣'};
+  const guns={
+    lynx:{name:'猞猁卡宾枪',model:'assault',mag:36,damage:2,interval:.119,range:335,manual:515,desc:'中距离精准连射',icon:'rapid'},
+    nova:{name:'新星战术霰弹枪',model:'guard',mag:14,damage:5,interval:.39,range:265,manual:340,desc:'扇面最多命中 4 个目标',icon:'drum'},
+    saw:{name:'猎隼轻机枪',model:'assault',mag:52,damage:2,interval:.091,range:360,manual:505,desc:'52 发弹链 · 持续压制',icon:'drum'},
+    rail:{name:'长钉磁轨枪',model:'engineer',mag:15,damage:8,interval:.56,range:520,manual:680,desc:'15 发重弹 · 穿透 5 个目标',icon:'hollow'},
+    frag:{name:'破片榴弹炮',model:'guard',mag:10,damage:6,interval:.68,range:375,manual:470,desc:'10 发榴弹 · 范围爆炸',icon:'rapid'}
+  };
+  function gun(key,tier,buy,sell,size){
+    const {name,desc}=guns[key];
+    return {type:'gun',name,desc,tier,buy,sell,size};
+  }
+  const mod=(name,desc,slot,tier,buy,sell)=>({type:'mod',name,desc,slot,tier,buy,sell,size:1});
+  const supply=(name,desc,buy,sell)=>({type:'supply',name,desc,tier:1,buy,sell,size:1});
+  const valuable=(name,desc,tier,sell,size=1)=>({type:'valuable',name,desc,tier,buy:0,sell,size});
+  const items={
+    lynx:gun('lynx',1,400,210,3),
+    nova:gun('nova',2,560,310,3),
+    saw:gun('saw',2,740,420,4),
+    rail:gun('rail',3,1050,610,4),
+    frag:gun('frag',3,970,560,4),
+    scope:mod('长距瞄准镜','射程 +25%','optic',2,270,140),
+    reflex:mod('红点瞄具','射程 +10% · 射速 +8%','optic',1,170,90),
+    brake:mod('破甲制退器','直击伤害 +1 · 射速 −10%','barrel',3,390,210),
+    suppressor:mod('消音器','射击噪声 −70% · 射程 −5%','barrel',2,220,125),
+    drum:mod('加长弹匣','容量 +50% · 需另行补弹','mag',3,310,180),
+    quick:mod('高速供弹器','射速 +18%','mag',2,260,145),
+    ammo:supply('通用弹盒','补充当前携带枪械半匣，未带枪时补两匣职业枪备弹',80,40),
+    aid:supply('止血包','使用后恢复 50 点生命',55,28),
+    plates:supply('防弹插板','使用后增加 35 点护甲，上限 75',70,35),
+    chip:valuable('军用芯片','港口中继站遗失的通讯元件，带回出售',2,215),
+    gold:valuable('封存金条','防疫署转运的硬通货，带回出售',3,490,2),
+    core:valuable('休眠反应芯','精英感染者体内的稀有样本，带回出售',3,390),
+    trophy1:valuable('母巢血清','母巢崩解时析出的抗体样本',4,1420,2),
+    trophy2:valuable('钨钢散热芯','过热装甲遗留的钨钢冷却部件',4,1660,2),
+    trophy3:valuable('净潮原液','具有中和剧毒能力的活性物质',4,1940,2),
+    trophy4:valuable('指挥官密钥','港区最高级别的访问许可',4,2260,2)
+  };
+  const valid=key=>typeof key==='string'&&Object.hasOwn(items,key);
+  const used=list=>list.reduce((sum,v)=>sum+items[v.key].size,0);
+  function stats(item){
+    const base=typeof item?.key==='string'&&Object.hasOwn(guns,item.key)&&guns[item.key];
+    if(!base)return null;
+    const has=id=>item.mods?.includes(id);
+    const aim=(has('scope')?1.25:has('reflex')?1.1:1)*(has('suppressor')?.95:1);
+    const speed=(has('quick')?1.18:1)*(has('reflex')?1.08:1)*(has('brake')?.9:1);
+    return {...base,range:Math.round(base.range*aim),manual:Math.round(base.manual*aim),
+      damage:base.damage+Number(!!has('brake')),interval:base.interval/speed,
+      mag:Math.ceil(base.mag*(has('drum')?1.5:1)),noise:has('suppressor')?.3:1};
+  }
+  function value(v){
+    if(!valid(v?.key))return 0;
+    const def=items[v.key];
+    if(def.type!=='gun')return def.sell;
+    const extra=v.mods.reduce((sum,k)=>sum+items[k].sell,0);
+    // The price of each spent round is less than the cost to replace it.
+    return extra+def.sell-Math.ceil((stats(v).mag-v.rounds)*def.sell*.18/stats(v).mag);
+  }
+  function refill(v){
+    if(!valid(v?.key)||items[v.key].type!=='gun')return 0;
+    const max=stats(v).mag;
+    return Math.ceil((max-v.rounds)*items[v.key].buy*.24/max);
+  }
+  function make(key,id){
+    return Object.hasOwn(guns,key)?{key,id,mods:[],rounds:guns[key].mag}:{key,id};
+  }
+  function fresh(){
+    return {cash:650,found:0,escaped:0,cleared:[],seq:6,
+      load:[make('lynx','w1'),make('aid','w2')],
+      stash:[make('reflex','w3'),make('brake','w4'),make('ammo','w5'),make('plates','w6')]};
+  }
+  const integer=n=>Number.isSafeInteger(n)&&n>=0?Math.min(1e12,n):0;
+  function normalize(raw){
+    if(raw==null)return fresh(); // Existing careers get a starter kit once.
+    const result={cash:integer(raw.cash),found:integer(raw.found),escaped:integer(raw.escaped),
+      cleared:[1,2,3,4].filter(id=>Array.isArray(raw.cleared)&&raw.cleared.includes(id)),
+      seq:integer(raw.seq),load:[],stash:[]};
+    const ids=new Set();
+    for(const key of ['load','stash']){
+      if(!Array.isArray(raw[key]))continue;
+      for(const v of raw[key]){
+        if(!valid(v?.key)||typeof v.id!=='string'||!/^w[1-9]\d{0,11}$/.test(v.id)||ids.has(v.id))continue;
+        ids.add(v.id);
+        result.seq=Math.max(result.seq,Number(v.id.slice(1)));
+        const item=make(v.key,v.id);
+        if(item.mods){
+          const seen=new Set();
+          for(const k of Array.isArray(v.mods)?v.mods:[]){
+            if(!valid(k)||items[k].type!=='mod'||seen.has(items[k].slot))continue;
+            item.mods.push(k);seen.add(items[k].slot);
+          }
+          item.rounds=Math.min(integer(v.rounds),stats(item).mag);
+        }
+        if(key==='load'&&loadError(result.load,item))result.stash.push(item);
+        else result[key].push(item);
+      }
+    }
+    return result;
+  }
+  function loadError(load,item){
+    const def=items[item.key];
+    if(def.type==='valuable')return '贵重物品只能留仓或出售';
+    if(def.type==='mod')return '请先把配件装到枪上';
+    if(def.type==='gun'&&load.some(v=>items[v.key].type==='gun'))return '每次只能携带一把改装枪';
+    if(used(load)+def.size>capacity)return '背包空间不足';
+  }
+  const fail=message=>({ok:false,message});
+  const ok=message=>({ok:true,message});
+  function trade(profile,cmd){
+    const a=profile?.raid;
+    if(!a||!cmd||typeof cmd!=='object')return fail('无效委托');
+    const {stash,load}=a;
+    if(cmd.action==='buy'){
+      if(!valid(cmd.key)||!items[cmd.key].buy)return fail('商人没有这件物品');
+      const def=items[cmd.key];
+      if(a.cash<def.buy)return fail('港币不足');
+      a.cash-=def.buy;
+      stash.push(make(cmd.key,'w'+ ++a.seq));
+      return ok(def.name+' 已入库');
+    }
+    const src=stash.some(v=>v.id===cmd.id)?stash:load;
+    const i=src.findIndex(v=>v.id===cmd.id);
+    if(i<0)return fail('未找到物品');
+    const item=src[i],def=items[item.key];
+    switch(cmd.action){
+      case 'load':{
+        if(src!==stash)return fail('已在背包中');
+        const error=loadError(load,item);
+        if(error)return fail(error);
+        load.push(src.splice(i,1)[0]);
+        return ok('已装入背包');
+      }
+      case 'unload':
+        if(src!==load)return fail('物品已在仓库');
+        stash.push(src.splice(i,1)[0]);
+        return ok('已存入仓库');
+      case 'sell':{
+        const price=value(item);
+        a.cash+=price;
+        src.splice(i,1);
+        return ok('出售'+def.name+' · +'+price+' 港币');
+      }
+      case 'refill':{
+        const cost=refill(item);
+        if(!cost)return fail('无需补弹');
+        if(a.cash<cost)return fail('港币不足');
+        a.cash-=cost;
+        item.rounds=stats(item).mag;
+        return ok('弹药已补满');
+      }
+      case 'fit':
+      case 'strip':{
+        if(def.type!=='gun')return fail('请选择枪械');
+        const fit=cmd.action==='fit';
+        const at=stash.findIndex(v=>v.id===cmd.mod);
+        const part=stash[at];
+        if(fit&&(!part||items[part.key].type!=='mod'))return fail('仓库中没有这件配件');
+        const slot=fit?items[part.key].slot:cmd.slot;
+        const j=item.mods.findIndex(k=>items[k].slot===slot);
+        if(!fit&&j<0)return fail('该槽位为空');
+        if(fit&&item.mods[j]===part.key)return fail('已安装相同配件');
+        if(fit)stash.splice(at,1);
+        if(j>=0)stash.push(make(item.mods.splice(j,1)[0],'w'+ ++a.seq));
+        if(fit)item.mods.push(part.key);
+        const before=item.rounds;
+        item.rounds=Math.min(item.rounds,stats(item).mag);
+        return ok((fit?'改装完成':'已卸下配件')+(item.rounds<before?' · 超出弹匣的弹药已丢弃':''));
+      }
+      default:return fail('无效委托');
+    }
+  }
+
+  // Field IDs are per sortie, so teammates can exchange two copies of the
+  // same starter gun without collision. No profile credential is serialized.
+  const entered=new WeakMap();
+  function reset(g){
+    delete g.raidDrops;delete g.raidSerial;delete g.raidElites;
+    entered.delete(g);
+    for(const p of g.players)delete p.raid;
+    if(g.mode==='raid'){
+      entered.set(g,new WeakSet());
+      g.raidDrops=[];g.raidSerial=g.raidElites=0;
+    }
+  }
+  const canJoin=(g,profile)=>g.mode!=='raid'||!entered.get(g)?.has(profile);
+  const copy=v=>v.mods?{...v,mods:[...v.mods]}:{...v};
+  const issue=(g,key)=>make(key,'r'+ ++g.raidSerial);
+  function spawn(p){
+    if(!p.raid)p.raid={bag:[],gun:null,status:'live',bleed:0,lost:0};
+  }
+  function equip(p,item){
+    p.raid.gun=item?.id||null;
+    p.rounds=item?.rounds||0;
+    p.special=p.rounds?item.key:null;
+    p.equipped=!!p.special;
+    p.cooldown=Math.max(.18,p.cooldown);
+  }
+  const carried=p=>p.raid?.bag.find(v=>v.id===p.raid.gun);
+  function deploy(g,p,link){
+    if(g.mode!=='raid')return;
+    spawn(p);
+    if(!link||p.raid.issued||!canJoin(g,link.profile))return;
+    const {profile,onCommit}=link;
+    entered.get(g).add(profile);
+    p.raid.issued=true;
+    const a=profile.raid,list=a.load;
+    if(!list.length)return;
+    a.load=[];
+    let success;
+    try{success=onCommit?.(profile,{id:p.id,raid:'deploy'})!==false}
+    catch{success=false}
+    if(!success){
+      a.load=list;
+      return;
+    }
+    const bag=p.raid.bag=list.map(v=>({...copy(v),id:'r'+ ++g.raidSerial}));
+    const first=bag.find(v=>items[v.key].type==='gun');
+    if(first)equip(p,first);
+  }
+  function inside(p,d){
+    return Math.hypot(p.x-d.x,p.y-d.y)<=radius&&T.clear(p,d);
+  }
+  function nearby(s,p){
+    if(!p?.hp||!p.connected||s.phase!=='playing'||!s.raidDrops)return [];
+    return s.raidDrops.filter(d=>inside(p,d));
+  }
+  function notify(g,p,text,all=false){
+    Object.assign(g._event('raid',p,p.id),{text,all});
+  }
+  function drop(g,pos,item){
+    const n=++g.raidSerial;
+    const d={id:'d'+n,x:pos.x,y:pos.y,item};
+    // Spread a pile across visible ground without placing items beyond a wall.
+    for(let i=0;i<8;i++){
+      const a=n*2.4+i*Math.PI/4;
+      const point={x:Math.round(pos.x+Math.cos(a)*31),y:Math.round(pos.y+Math.sin(a)*31)};
+      if(T.walkable(point.x,point.y,9)&&T.clear(pos,point,4)&&
+        !g.raidDrops.some(q=>Math.hypot(point.x-q.x,point.y-q.y)<20)){
+        d.x=point.x;d.y=point.y;break;
+      }
+    }
+    g.raidDrops.push(d);
+  }
+  const pick=(g,list)=>list[Math.min(list.length-1,Math.floor(g.random()*list.length))];
+  const mods=['scope','reflex','brake','suppressor','drum','quick'];
+  function consume(g,p,item){
+    if(item.key==='aid'){
+      if(p.hp>=p.maxHp)return false;
+      g.heal(p,50,p.id);
+    }else if(item.key==='plates'){
+      if(p.plates>=75)return false;
+      p.plates=Math.min(p.plates+35,75);
+    }else if(item.key==='ammo'){
+      const gun=carried(p);
+      if(gun){
+        const max=stats(gun).mag;
+        if(gun.rounds>=max)return false;
+        gun.rounds=Math.min(max,gun.rounds+Math.ceil(max/2));
+        equip(p,gun);
+      }else{
+        if(p.reserve>=p.capacity)return false;
+        p.reserve=Math.min(p.reserve+2*p.mag,p.capacity);
+      }
+    }else return false;
+    return true;
+  }
+  function act(g,p,cmd){
+    if(g.mode!=='raid'||!p.raid||p.raid.status!=='live'||!p.hp||!p.connected||
+      g.phase!=='playing'||!cmd||typeof cmd.id!=='string')return;
+    if(cmd.action==='extract'&&g.port){
+      const port=node?require('./port-raid.js'):globalThis.PortRaid;
+      return port.extract(g,p,cmd.id);
+    }
+    if(!['take','use','equip','drop'].includes(cmd.action))return;
+    const r=p.raid,bag=r.bag;
+    if(cmd.action==='take'){
+      const i=g.raidDrops.findIndex(d=>d.id===cmd.id&&inside(p,d));
+      if(i<0)return;
+      const item=g.raidDrops[i].item,def=items[item.key];
+      if(used(bag)+def.size>capacity)return notify(g,p,'背包已满，丢弃物品腾出空间');
+      g.raidDrops.splice(i,1);
+      bag.push(item);
+      if(def.type==='gun'&&!r.gun)equip(p,item);
+      return notify(g,p,'拾取 '+def.name);
+    }
+    const j=bag.findIndex(v=>v.id===cmd.id);
+    if(j<0)return;
+    const item=bag[j],def=items[item.key];
+    if(cmd.action==='equip'){
+      if(def.type!=='gun')return;
+      equip(p,item);
+      if(!item.rounds)return notify(g,p,'已携行 '+def.name+' · 使用通用弹盒补弹');
+      g._event('swap',p,p.id,item.key);
+      return notify(g,p,'已装备 '+def.name);
+    }
+    if(cmd.action==='use'){
+      if(def.type!=='supply')return;
+      if(!consume(g,p,item))return notify(g,p,'当前无需补给');
+    }else{
+      if(item.id===r.gun)equip(p,null);
+      drop(g,p,item);
+    }
+    bag.splice(j,1);
+    notify(g,p,(cmd.action==='use'?'已使用 ':'已放下 ')+def.name);
+  }
+  function pass(g,p,q){
+    const gun=carried(p);
+    if(!q.raid||!gun||q.raid.gun||used(q.raid.bag)+items[gun.key].size>capacity){
+      notify(g,p,'对方没有空位，可丢下枪械让队友拾取');
+      return false;
+    }
+    p.raid.bag.splice(p.raid.bag.indexOf(gun),1);
+    q.raid.bag.push(gun);
+    equip(q,gun);equip(p,null);
+    return true;
+  }
+  function cache(g,p,box){
+    if(g.port&&box.risk){
+      const level=box.airdrop?4:box.risk;
+      const gun=issue(g,box.weapon);
+      if(level>=3)gun.mods.push(pick(g,['reflex','scope']));
+      if(level>=4)gun.mods.push(pick(g,['brake','suppressor']));
+      drop(g,box,gun);
+      drop(g,box,issue(g,box.stock==='ammo'?'ammo':box.stock==='med'?'aid':'plates'));
+      const gear=[null,['ammo','aid','plates'],['scope','reflex'],['brake','suppressor','quick'],['drum','quick']];
+      drop(g,box,issue(g,pick(g,gear[level])));
+      if(level>=3)drop(g,box,issue(g,level===3?'chip':pick(g,['gold','core'])));
+      if(box.airdrop)drop(g,box,issue(g,'gold'));
+      if(g.port.signal?.room===box.room)g.port.signal=null;
+      box.airdrop=false;box.opened=true;box.weapon=null;box.rounds=0;
+      notify(g,p,level>=3?'已撬开军规箱 · 拾取战利品后转移':'已开箱 · 选择要带走的物资');
+      return false;
+    }
+    const s=g.station;
+    const vault=s?.vault&&s.room===box.room;
+    if(vault){
+      const live=g.players.filter(q=>q.connected&&q.hp>0);
+      s.disarmed=live.length>1?live.some(q=>q!==p&&Math.hypot(q.x-s.aux.x,q.y-s.aux.y)<=s.aux.r&&T.clear(q,s.aux)):s.cutUntil>g.t;
+      if(s.disarmed)drop(g,box,issue(g,pick(g,['drum','brake','quick'])));
+    }
+    const gun=issue(g,box.weapon);
+    if(box.alarm)gun.mods.push(pick(g,mods));
+    drop(g,box,gun);
+    drop(g,box,issue(g,pick(g,mods)));
+    drop(g,box,issue(g,box.stock==='ammo'?'ammo':box.stock==='med'?'aid':pick(g,['plates','chip'])));
+    if(box.alarm)drop(g,box,issue(g,pick(g,['gold','core'])));
+    box.weapon=null;box.rounds=0;box.opened=true;
+    notify(g,p,'已开箱 · 查看附近物资，挑选战利品');
+    return !!(vault&&s.disarmed);
+  }
+  function chest(g,b){
+    drop(g,b,issue(g,b.tier===3?pick(g,['core','gold','drum','brake']):b.tier===2?
+      pick(g,mods):pick(g,['ammo','aid','plates','chip'])));
+  }
+  function kill(g,z,p){
+    if(z.vessel)return;
+    if(z.lord){
+      if(g.port){
+        if(g.port.boss.status==='dead')return;
+        g.port.boss.status='dead';g.port.lord=null;
+        g.wonBoss=true;
+      }
+      const key='trophy'+z.lord;
+      drop(g,z,issue(g,key));
+      drop(g,z,issue(g,pick(g,['drum','quick','brake'])));
+      notify(g,p,'首领掉落 '+items[key].name+'，拾取后带到撤离点',true);
+    }else if(g.raidDrops.length<65){
+      const rare=['tank','spitter'].includes(z.type)||z.variant;
+      if(rare&&++g.raidElites%4===0)drop(g,z,issue(g,pick(g,['chip','core',...mods])));
+      else if(g.kills%22===0)drop(g,z,issue(g,pick(g,['ammo','aid','plates'])));
+    }
+  }
+  function lose(g,p,status='dead'){
+    const r=p.raid;
+    if(!r||r.status!=='live')return;
+    r.status=status;r.bleed=0;r.lost=r.bag.length;
+    for(const item of r.bag)drop(g,p,item);
+    r.bag=[];equip(p,null);
+    p.revive=0;
+    g.pings=g.pings.filter(m=>m.by!==p.id);
+    if(status==='dead')notify(g,p,p.name+' 阵亡，遗物可由队友带走',true);
+    else if(status==='left'&&r.lost)notify(g,p,p.name+' 离队，物品掉落在原地',true);
+  }
+  function tick(g,dt){
+    for(const p of g.players){
+      const r=p.raid;
+      if(p.hp||!r||r.status!=='live')continue;
+      if((r.bleed-=dt)<=1e-8)lose(g,p);
+    }
+  }
+  function settle(g,p,profile){
+    const r=p.raid,s=g.station;
+    if(!r||r.status!=='live')return false;
+    const safe=g.phase==='won'&&p.connected&&p.hp>0&&s?.kind==='extract'&&
+      Math.hypot(p.x-s.x,p.y-s.y)<=s.r&&T.clear(p,s);
+    if(!safe){lose(g,p,'lost');return false}
+    r.status='safe';
+    if(profile){
+      const a=profile.raid;
+      a.escaped++;a.found+=r.bag.length;
+      if(!g.early&&(!g.port||g.wonBoss)&&[1,2,3,4].includes(g.sortie)&&!a.cleared.includes(g.sortie)){
+        a.cleared.push(g.sortie);
+        a.cleared.sort((x,y)=>x-y);
+      }
+      for(const v of r.bag)a.stash.push({...copy(v),id:'w'+ ++a.seq});
+    }
+    return true;
+  }
+  function player(p){
+    const r=p.raid;
+    if(!r)return;
+    const {bag,status,gun,bleed,lost}=r;
+    return {raid:{bag:bag.map(copy),status,gun,bleed:Math.max(0,Math.ceil(bleed*10)/10),lost,
+      used:used(bag),capacity,value:bag.reduce((total,v)=>total+value(v),0)}};
+  }
+  function snapshot(g){
+    if(g.mode!=='raid')return;
+    return {raidDrops:g.raidDrops.map(d=>({...d,item:copy(d.item)}))};
+  }
+  const api={items,guns,slots,capacity,radius,bleedTime,fresh,normalize,stats,value,refill,used,trade,canJoin,
+    reset,deploy,spawn,nearby,act,pass,carried,cache,chest,kill,lose,tick,settle,player,snapshot};
+  if(node)module.exports=api;else globalThis.Raid=api;
+})();

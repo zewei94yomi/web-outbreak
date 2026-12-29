@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#111411">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>尸潮突围 · OUTBREAK</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="16x16" href="ui/favicon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="ui/favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="ui/favicon-64.png">
+<link rel="apple-touch-icon" sizes="180x180" href="ui/favicon-180.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="archives.css">
+<link rel="stylesheet" href="missions.css">
+<link rel="stylesheet" href="career.css">
+<link rel="stylesheet" href="command.css">
+<link rel="stylesheet" href="raid.css">
+<link rel="stylesheet" href="explore.css">
+<link rel="stylesheet" href="online.css">
+</head>
+<body>
+<svg aria-hidden="true" class="sheet" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor" stroke-width="1.6"/><path d="M16 8q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M16 9l6 6m0-6l-6 6"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><path stroke-width="2.8" d="M6.5 9V6h2V4h7v2h2v4h-2v2H12v3m0 2v3"/></symbol>
+<symbol id="i-qr" viewBox="0 0 24 24"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM2 12h5m2 0h4V8m-1 13v-6h4v-3h6m-7 8h3v-4h4m-1 3v3M12 2v4"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+<symbol id="i-arrow" viewBox="0 0 24 24"><path stroke-width="3.25" d="M4 5l7 7-7 7m9-14l7 7-7 7"/></symbol>
+<symbol id="i-pen" viewBox="0 0 24 24"><path d="M3 21l5-1L21 7l-4-4L4 16zm11-15l4 4"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M9 2h6v2h2v7h-2v2H9v-2H7V4h2zM6 15h12v2h3v5H3v-5h3z"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path stroke-width="4" d="M4 20v-5m8 5V9m8 11V3"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path stroke-width="2.5" d="M3 5h18M3 12h18M3 19h18"/></symbol>
+<symbol id="i-health" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M8 2h8v6h6v8h-6v6H8v-6H2V8h6z"/></symbol>
+<symbol id="i-ammo" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 8l2-5 2 5v10H2zm7 0 2-5 2 5v10H9zm7 0 2-5 2 5v10h-4zM2 19h4v2H2zm7 0h4v2H9zm7 0h4v2h-4z"/></symbol>
+<symbol id="i-aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/></symbol>
+<symbol id="i-skull" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 2h12v2h3v12h-4v6h-2v-3h-2v3h-2v-3H9v3H7v-6H3V4h3zm0 7v4h4V9zm8 0v4h4V9z"/></symbol>
+<symbol id="i-radio" viewBox="0 0 24 24"><path d="M12 11 8 22m4-11 4 11m-6-4h4M8 5q-4 4 0 8m8-8q4 4 0 8M5 2q-7 7 0 14M19 2q7 7 0 14"/><circle cx="12" cy="9" r="1"/></symbol>
+<symbol id="i-team" viewBox="0 0 24 24"><path d="M5 5h6v7H5zM2 21v-5h12v5m0-16h4v7h-4m3 4h5v5"/></symbol>
+<symbol id="i-motion" viewBox="0 0 24 24"><path d="M7 4h10v16H7zM3 7v10M21 7v10"/></symbol>
+<symbol id="i-build" viewBox="0 0 24 24"><path d="M12 9 3 18l3 3 9-9m0-8-4-2-4 1 3 2 6 7 1 3 5-5-3-1z" fill="currentColor" stroke-width="1.4"/></symbol>
+<symbol id="i-material" viewBox="0 0 24 24"><path d="m2 8 10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+<symbol id="i-lab" viewBox="0 0 32 32">
+ <path d="m16 3 12 7v13l-12 7-12-7V10z" fill="#5e438b" stroke="#ddbcff" stroke-width="1.7"/>
+ <path d="M12 9h8m-6 0v6l-5 8h14l-5-8V9m-5 9h6" stroke="#f5ecff"/>
+ <path d="m12 22 1-3h6l2 3Z" fill="#92ffff" stroke="none"/>
+</symbol>
+<symbol id="i-dna" viewBox="0 0 24 24">
+ <path d="M5 2c0 10 14 10 14 20M19 2c0 10-14 10-14 20M6 5h12M7 19h10M9 9h6m-6 6h6" stroke-width="1.8"/>
+</symbol>
+<symbol id="i-branch" viewBox="0 0 24 24"><path d="M12 22v-7L5 8V3M12 15l7-7V3M1 7l4-4 4 4m6 0 4-4 4 4"/></symbol>
+<symbol id="i-day" viewBox="0 0 24 24"><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
+<symbol id="i-dusk" viewBox="0 0 24 24"><path d="M6 15a6 6 0 1 1 12 0M1 16h22M5 20h14M3 6l3 3m6-7v4m9 0-3 3"/></symbol>
+<symbol id="i-night" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 12A9 9 0 0 1 10 3Z" fill="currentColor"/><path d="M14 7h7m-3.5-3.5v7"/></symbol>
+<symbol id="i-core" viewBox="0 0 32 32">
+ <path d="m2 25 13-6 15 6-14 6z" fill="#245d67" stroke="none"/>
+ <path d="M4 25V13L16 7l12 6v12l-12 5Z" fill="#296477" stroke="#69ede6" stroke-width="1.5"/>
+ <path d="m4 13 12-6 12 6-12 6z" fill="#aecfd5" stroke="none"/>
+ <path d="m7 15 4 2v4l-4-2zm13 3 5-2v8l-5 2Z" fill="#ffda85" stroke="none"/>
+ <path d="M16 25V13m0 0V2l9 2-9 3" fill="#9dfada" stroke="#91edda"/>
+</symbol>
+<symbol id="i-wall" viewBox="0 0 32 32">
+ <path d="M3 9 25 3l4 4v16L7 29l-4-3Z" fill="#536a78" stroke="#c9dce1" stroke-width="1.5"/>
+ <path d="m7 13 22-6v16L7 29Z" fill="#284558" stroke="none"/>
+ <path d="m7 13 22-6M7 28v-8l22-6m-11-4v7m5-1v8m-10-6v9" stroke="#91acb5" stroke-width="1.5"/>
+ <path d="m5 9 20-5" stroke="#ffca6d" stroke-dasharray="4 2"/>
+</symbol>
+<symbol id="i-tower" viewBox="0 0 32 32">
+ <path d="m5 25 3-9h13l4 9-10 4Z" fill="#285069" stroke="#7ccdec" stroke-width="1.5"/>
+ <path d="M4 9 14 5l8 3v8l-10 4-8-3Z" fill="#377794" stroke="#a6ecff" stroke-width="1.5"/>
+ <path d="m4 9 8 3 10-4M12 12v8" stroke="#a6ecff" stroke-width="1.5"/>
+ <path d="m16 14 14-6m-13 9 13-5" stroke="#ffbc57" stroke-width="2.8"/>
+ <path d="m6 13 4 1m1 10 4 1" stroke="#91e0ff"/>
+</symbol>
+<symbol id="i-trap" viewBox="0 0 32 32">
+ <path d="m2 19 14-6 14 6v4l-14 6-14-6Z" fill="#483737" stroke="#ffc296" stroke-width="1.4"/>
+ <path d="m2 19 14 6 14-6" stroke="#d86c37"/>
+ <path d="M4 18 9 6l2 11zm9-2L18 3l2 12zm7 2 5-11 2 11zm-8 3 4-11 2 11Z" fill="#ffd799" stroke="#bc6235" stroke-width="1"/>
+</symbol>
+<symbol id="i-upgrade" viewBox="0 0 24 24"><path d="m4 12 8-8 8 8M4 20l8-8 8 8" stroke-width="3"/></symbol>
+<symbol id="i-scrap" viewBox="0 0 24 24"><path d="M3 6h18M9 3h6M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m11 4-8 8 8 8M3 12h18"/></symbol>
+<!-- Layered silhouettes for the three operation selectors. -->
+<linearGradient id="clouds" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#07131e" stop-opacity=".6"/><stop offset=".52" stop-color="#f8e2b2" stop-opacity=".25"/><stop offset="1" stop-color="#071924"/></linearGradient>
+<g id="panorama">
+  <path d="M0 0H168V68H0Z" fill="url(#clouds)"/>
+  <circle cx="106" cy="24" r="17" fill="#fff3c7" opacity=".66"/>
+  <path d="M0 25L24 21L42 25L85 19L110 20L168 16L132 24L76 23L48 26Z" fill="#fff" opacity=".23"/>
+  <path d="M0 25H3V22H9V18H18V38H28V32H41V24H48V38H62V27H68V17H77V30H88V33H91V23H102V28H109V31H124V22H130V18H143V30H156V12H165V17H168V68H0Z" opacity=".32"/>
+  <path d="M0 42L30 33L39 36L76 32L97 37L115 33L139 34L168 23V68H0Z" opacity=".47"/>
+</g>
+<g id="responder">
+  <circle cx="1" cy="4" r="3.1"/>
+  <path d="M-3 7L3 6L7 10L14 8V10L7 13L5 11L7 19L10 26H6L1 17L-2 26H-6L-3 16L-3 15L-6 15V8Z"/>
+</g>
+<g id="mob">
+  <path d="M0 30V12L5 9L1 4L4 3L7 8H9V10L13 9L16 4V0H18V6L15 11L19 16V10L16 1L21 4L22 9H27L32 2L34 5L30 11L35 15L35 5H38L40 11H45L47 2H49L48 12L52 16L54 11L53 6L56 6L60 14V30Z"/>
+  <circle cx="9" cy="6" r="3"/><circle cx="24" cy="7" r="3"/><circle cx="43" cy="9" r="3"/><circle cx="55" cy="10" r="3"/>
+</g>
+<g id="van" fill="#0d1d2a">
+  <path d="M0 32V22L7 10L26 2L57 0L64 10L68 21V34H44L42 37H9L7 34Z"/>
+  <path d="M8 12L21 10L23 18L4 20ZM24 10H36L40 16L27 18ZM42 11L53 9L59 15L46 16Z" fill="#88b4c8"/>
+  <path d="M46 3L59 4L67 18H47M0 23L41 21" fill="none" stroke="#53839d"/>
+  <path d="M3 25H11V28H3ZM35 24H44V27H35Z" fill="#fff4bb"/>
+  <path d="M13 25H32M14 28H32" fill="none" stroke="#c2d3c1"/>
+  <path d="M3 32H13V40H3ZM34 32H45V40H34ZM56 32H65V38H56Z"/>
+  <path d="M18 7V3H36V5ZM50 2V-8H51V4Z"/>
+  <path d="M20 3H25V6H20ZM27 3H32V6H27Z" fill="#ffb957"/>
+</g>
+<symbol id="i-parts" viewBox="0 0 24 24"><path d="M15 3a6 6 0 0 0-6 8L2 18l4 4 7-7a6 6 0 0 0 8-7l-4 4-4-1-1-4z"/></symbol>
+<symbol id="i-hour" viewBox="0 0 24 24"><path d="M12 7v6l4 2M8 1h8M18 6l3-3"/><circle cx="12" cy="14" r="8.5"/></symbol>
+<symbol id="i-relief" viewBox="0 0 24 24"><path d="M3 10h18v11H3zM7 10V6h10v4M12 12v7M8 15.5h8"/></symbol>
+<symbol id="i-danger" viewBox="0 0 24 24"><path d="M12 3L2 21h20zM12 9v6M12 17v2"/></symbol>
+</defs>
+</svg>
+<canvas id="stage" aria-hidden="true"></canvas>
+<main id="home">
+  <img id="quay" src="ui/quay.png" alt="" fetchpriority="high">
+  <div class="backdrop"></div><div id="embers" aria-hidden="true"></div>
+  <header>
+    <div id="insignia" aria-label="第七港区">
+      <svg viewBox="0 0 60 34" fill="currentColor" aria-hidden="true">
+        <path d="M7 2h22l-1 7H14L11 25h13l-1 7H1zM23 11h6l-4 21h-6zM33 2h25l-1 6-17 24h-9L47 9H32z"/>
+        <path d="M16 11h5l-2 12h-5z" opacity=".5"/>
+      </svg><b>DOCK<span>07</span></b>
+    </div>
+    <nav id="docks" aria-label="战备中心">
+      <span class="hubCurrent">行动大厅</span>
+      <button type="button" id="stashHome" data-arm="stash" aria-label="仓库">仓库</button>
+      <button type="button" data-arm="gunsmith">改枪</button>
+      <button type="button" data-arm="market">交易</button>
+      <button type="button" id="careerHome" aria-label="战员成长、装备与关卡">成长 <b id="homeLevel">LV.01</b></button>
+    </nav>
+    <div class="row">
+      <button id="cloudLan" type="button" hidden>网页联机</button>
+      <button id="net" type="button" title="切换小队"><svg class="icon"><use href="#i-bars"/></svg><span id="status">连接中</span><span id="count"></span></button>
+      <button type="button" id="archivesHome" aria-label="继续存档" title="继续无尽围城"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v12h16V9M2 3h20v6H2zM9 13h6"/></svg><span>续玩</span></button>
+      <button class="invite" id="inviteHome" aria-label="邀请队友" title="邀请队友"><svg class="icon"><use href="#i-qr"/></svg><span>邀请</span></button>
+      <button class="square sound" aria-label="切换音效"><svg class="icon"><use href="#i-sound"/></svg></button>
+      <button id="help" class="square" aria-label="玩法说明"><svg class="icon"><use href="#i-help"/></svg></button>
+    </div>
+  </header>
+  <div id="lobbyBody">
+    <form id="enter">
+      <div id="mainbox">
+        <div id="brand">
+          <div class="overline"><span>OUTBREAK</span><i></i><p id="tagline">第七港区　／　封锁海岸</p></div>
+          <h1 aria-label="尸潮突围 · OUTBREAK">
+            <!-- Custom stencil lettering cuts through the counters, like a printed cargo seal. -->
+            <svg viewBox="0 0 434 105" fill="currentColor" aria-hidden="true">
+              <defs>
+                <filter id="inkWear" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+                  <feTurbulence type="fractalNoise" baseFrequency=".48 .78" numOctaves="3" seed="72"/>
+                  <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 .978  0 0 0 0 .922  0 3.2 0 0 -.16"/>
+                  <feComposite in2="SourceGraphic" operator="in"/>
+                </filter>
+              </defs>
+              <g transform="translate(9 1) skewX(-5)" fill-rule="evenodd" filter="url(#inkWear)">
+                <path d="M11 7H93V62H30Q29 86 17 99L0 87Q11 73 11 47ZM31 24V45H73V24ZM55 7H57V24H55Z"/>
+                <path transform="translate(105)" d="M3 14L10 2L26 11L19 24ZM1 41L8 29L24 37L18 51ZM0 91L11 59L25 65L14 99Z
+                  M25 11H36V3H51V11H62V24H51V29H61V68H51V73H62V86H51V99H36V86H23V73H36V68H26V29H36V24H25ZM39 39V44H48V39ZM39 53V58H48V53Z
+                  M65 5H98V90L93 98H80L78 84H84V71H78L74 99L60 93Q65 80 65 47ZM78 19V31H84V19ZM78 44V57H84V44Z"/>
+                <path transform="translate(213)" d="M37 3H58L63 10H95V35H78V24H21V35H4V10H41ZM31 24L45 31Q38 46 12 52L5 40Q24 35 31 24ZM64 25L90 41L79 51L55 35Z
+                  M41 44H58L57 57H70L65 51L75 47L84 57H96V72H66Q73 80 99 85L90 100Q60 95 49 78Q38 95 9 100L0 85Q25 81 33 72H3V57H40Z"/>
+                <path transform="translate(321)" d="M3 5H96V99H79V95H20V99H3ZM20 19V81H79V19ZM58 5H60V19H58Z
+                  M24 27H44V21H58V27H75V37H58V41H74V50H58V54H76V72L72 78H62L60 67H64V64H58V79H44V64H22V54H44V50H25V41H44V37H24Z"/>
+              </g>
+            </svg>
+          </h1>
+        </div>
+        <div class="mode-heading"><strong>行动模式</strong><small id="modeDuration">自由探索</small><button type="button" id="sortieHome">搜救关卡 ›</button></div>
+        <div id="modes" role="group" aria-label="选择行动模式">
+          <button type="button" data-mode="raid" aria-pressed="true"><b>搜打撤</b></button>
+          <button type="button" data-mode="survival"><b>绝境搜救</b><small hidden></small></button>
+          <button type="button" data-mode="convoy"><b>末日车队</b></button>
+          <button type="button" data-mode="siege"><b>铁壁围城</b></button>
+          <button type="button" data-mode="endless"><b>无尽围城</b></button>
+        </div>
+        <button type="button" id="dossier" title="港区情报">
+          <i class="mug"></i>
+          <span><small id="sector"></small><b id="siteName"></b><span id="siteDetail"></span></span>
+          <small id="zonePick">情报</small>
+          <svg class="icon"><use href="#i-arrow"/></svg>
+        </button>
+        <div id="difficulty" hidden>
+          <span>难度</span>
+          <button type="button" data-level="normal">标准</button>
+          <button type="button" data-level="nightmare">噩梦</button>
+        </div>
+      </div>
+      <footer id="readyStrip">
+        <div class="operator">
+          <div class="role-heading">
+            <strong>选择干员</strong><span id="weapon"></span>
+            <label class="name"><input id="nickname" aria-label="幸存者代号" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入代号" maxlength="12"><svg class="icon"><use href="#i-pen"/></svg></label>
+          </div>
+          <div id="roles" role="group" aria-label="选择职业"></div>
+        </div>
+        <div id="loadout">
+          <section>
+            <i id="roleIcon" class="icon ability-icon" aria-hidden="true"></i>
+            <div><b id="skillTitle"></b><p id="ability"></p></div>
+            <kbd>E</kbd>
+          </section>
+          <section>
+            <i id="tacticIcon" class="icon ability-icon" aria-hidden="true"></i>
+            <div><b id="tacticTitle"></b><p id="tacticAbility"></p></div>
+            <kbd>V</kbd>
+          </section>
+        </div>
+        <aside id="kitPreview">
+          <div><span>出战配置</span><strong id="wallet"></strong></div>
+          <button type="button" data-arm="load" id="loadHome"><i id="carryIcon"></i><span><b id="carryGun"></b><small id="carryInfo"></small></span><svg class="icon"><use href="#i-arrow"/></svg></button>
+          <p>阵亡掉落随身装备，撤离后入库</p>
+        </aside>
+      </footer>
+        <button type="button" id="pocketLoad" data-arm="load" hidden><span></span><small>阵亡掉落　›</small></button>
+        <div class="actions">
+          <button id="join" class="primary" disabled type="submit"><svg class="icon"><use href="#i-team"/></svg><span>组建小队</span></button>
+          <button id="quick" disabled type="button">快速开局</button>
+        </div>
+    </form>
+    <section id="assembly" hidden>
+      <div class="row"><h2 id="teamHeading">小队集结</h2><b id="capacity"></b></div>
+      <div id="seats"></div>
+      <button type="button" id="squadLoad" data-arm="load">调整出战配置</button>
+      <p id="readyNote"></p>
+      <button id="launch" class="primary"></button>
+      <button id="withdraw" class="leave">离队并返回首页</button>
+    </section>
+  </div>
+</main>
+<section id="play" hidden>
+  <canvas id="world"></canvas><canvas id="marks" aria-hidden="true"></canvas>
+  <div id="touch">
+    <div class="stick" id="move"><b></b><div></div></div>
+    <div class="stick" id="fire"><b></b><div><svg class="icon"><use href="#i-aim"/></svg></div></div>
+  </div>
+  <div id="hud">
+    <div id="vitals">
+      <div class="life">
+        <svg class="icon"><use href="#i-health"/></svg><span id="hp">100</span>
+        <div class="gauges"><div class="health"><div></div></div><div id="plates"></div></div>
+      </div>
+      <section class="weapon-controls">
+        <button id="reload" aria-label="换弹"><svg class="icon"><use href="#i-ammo"/></svg><span id="ammo"></span><small id="mag"></small></button>
+        <button id="attack" title="按住开火（空格 / F / 左键）" aria-label="按住开火" aria-pressed="false"><svg class="icon"><use href="#i-aim"/></svg><span>开火</span><kbd>F</kbd></button>
+      </section>
+      <button id="bag" title="装备与小队补给 (B)" aria-label="装备与物资">
+        <span id="gunName"></span><span id="reserve"></span><kbd>B</kbd>
+        <span class="stockrow">
+          <span id="armor"></span>
+          <svg class="icon"><use href="#i-relief"/></svg><b id="kits"></b>
+          <svg class="icon"><use href="#i-parts"/></svg><b id="parts"></b>
+        </span>
+      </button>
+    </div>
+    <div id="round">
+      <div class="chapter">
+        <b id="wave">01</b><small id="waveLimit">/ 05</small><svg class="icon" hidden id="shiftIcon"><use href="#i-day"/></svg><span id="waveName"></span>
+        <span id="mutation" hidden title="感染者进化等级"><svg class="icon"><use href="#i-dna"/></svg><b></b></span>
+        <svg class="icon"><use href="#i-skull"/></svg><span id="left"></span>
+        <b id="deadline" title="本章剩余时间"></b>
+        <div id="chapterLine"></div>
+      </div>
+      <button id="station" hidden title="呼叫队友完成任务 (T)"><svg class="icon"><use href="#i-radio"/></svg><i class="icon ability-icon" aria-hidden="true" hidden></i><small id="objective"></small><span></span><small id="bearing"></small></button>
+      <div id="taskTip" hidden></div>
+      <div id="gate" hidden><b></b><span></span><strong id="barrel"></strong><i></i></div>
+      <div id="boss" hidden><b class="mug" hidden></b><span></span><i></i></div>
+    </div>
+    <div id="right">
+      <div class="row">
+      <button id="openLog" aria-label="行动日志" title="行动日志 (O)"><svg class="icon" viewBox="0 0 24 24"><path d="M6 3h15v18H6zm-4 5h6m-6 8h6m2-8h7m-7 4h7m-7 4h5"/></svg></button>
+      <button id="squad" class="invite" aria-label="邀请队友"><svg class="icon"><use href="#i-user"/></svg><span id="members">1/4</span></button>
+      <button class="square" id="menu" aria-label="游戏菜单"><svg class="icon"><use href="#i-menu"/></svg></button></div>
+      <button id="radar" aria-label="展开战术地图" title="展开战术地图 (M)"><canvas width="400" height="255"></canvas><span id="districtName"></span></button>
+    </div>
+  </div>
+  <div id="crew"></div>
+  <aside id="dispatch" hidden aria-label="战术电台">
+    <div class="signal"><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M1 6v4m4-8v12m4-9v6m4-11v16m4-13v10m4-7v4"/></svg><strong id="caller"></strong><span id="airTitle"></span></div>
+    <p id="airLine" aria-live="polite"></p>
+    <div id="orders" hidden>
+      <button><kbd>1</kbd><span></span><b></b></button>
+      <button><kbd>2</kbd><span></span><b></b></button>
+      <i></i>
+    </div>
+  </aside>
+  <aside id="crisis" hidden role="status"><svg class="icon"><use href="#i-danger"/></svg><b></b><time></time><p></p></aside>
+  <button id="openChest" hidden><svg class="icon"><use href="#i-relief"/></svg><span></span><kbd>P</kbd></button>
+  <button id="search" hidden><i class="icon" aria-hidden="true"></i><span>搜刮</span><kbd>C</kbd></button>
+  <section id="pack" hidden aria-label="随身装备">
+    <div class="pack-head"><h2>随身装备</h2><span id="stock"></span><button id="closePack" aria-label="关闭装备">×</button></div>
+    <div id="runGear" hidden></div>
+    <p id="fieldWeapon" hidden></p>
+    <section id="slots">
+      <div id="primarySlot"><i></i><aside><b></b><small></small></aside></div>
+      <div id="specialSlot"><i></i><aside><b></b><small></small></aside></div>
+    </section>
+    <section id="packActions">
+      <button id="swap">切换武器<kbd>X</kbd></button>
+      <button id="kit">急救 +45<kbd>H</kbd></button>
+      <button id="give">递急救包<kbd>G</kbd></button>
+      <button id="pass">递武器<kbd>J</kbd></button>
+    </section>
+    <p id="recipient"></p>
+    <div id="partLine"><b>小队零件</b><span id="teamParts"></span><i></i></div>
+    <section id="craft">
+      <button id="fabricate"><i></i><b>补充弹药</b><kbd>Z</kbd><span>1 件 · 加 2 匣</span></button>
+      <button id="fortify"><i></i><b>抢修防线</b><kbd>Y</kbd><span>2 件 · 修 35</span></button>
+      <button id="support"><i></i><b>呼叫空袭</b><kbd>U</kbd><span>3 件 · 支援</span></button>
+    </section>
+    <p id="craftHint"></p>
+  </section>
+  <div id="powers">
+    <div id="statusLine">
+      <div id="streak" hidden><svg class="icon"><use href="#i-skull"/></svg><span></span><b></b><i></i></div>
+      <div id="buffs"></div>
+    </div>
+    <button id="buildToggle" hidden aria-expanded="false" aria-controls="buildDock" title="打开建造面板 (K)">
+      <svg class="icon"><use href="#i-build"/></svg><span>建造 <strong id="materialCount"></strong></span><kbd>K</kbd>
+    </button>
+    <button id="labToggle" hidden aria-controls="labPanel" aria-expanded="false" title="小队科技 (N)">
+      <svg class="icon"><use href="#i-lab"/></svg><span>科技 <strong id="dataCount"></strong></span><kbd>N</kbd>
+    </button>
+    <button id="ping" title="标记集火，右键可指定位置"><i class="icon ability-icon" aria-hidden="true"></i><span>标记</span><kbd>Q</kbd><b></b></button>
+    <button id="skill"><i class="icon ability-icon" aria-hidden="true"></i><span>技能</span><kbd>E</kbd><b></b></button>
+    <button id="tactic"><i class="icon ability-icon" aria-hidden="true"></i><span>战术</span><kbd>V</kbd><b></b></button>
+    <button id="dash" title="沿移动或瞄准方向冲刺"><i class="icon ability-icon" aria-hidden="true"></i><span>冲刺</span><kbd>Shift</kbd><b></b></button>
+  </div>
+  <section id="buildDock" hidden aria-label="据点建造">
+    <div id="buildInfo">
+      <div id="buildBalance"><svg class="icon"><use href="#i-material"/></svg>建材 <b></b></div>
+      <div><b id="buildTitle"></b><span id="buildHint" role="status"></span></div>
+    </div>
+    <div id="blueprints">
+      <button data-plan="core"><svg class="icon"><use href="#i-core"/></svg><b>核心</b><small>免费</small><kbd>1</kbd></button>
+      <button data-plan="wall"><svg class="icon"><use href="#i-wall"/></svg><b>围墙</b><small></small><kbd>2</kbd></button>
+      <button data-plan="tower"><svg class="icon"><use href="#i-tower"/></svg><b>机枪塔</b><small></small><kbd>3</kbd></button>
+      <button data-plan="trap"><svg class="icon"><use href="#i-trap"/></svg><b>地刺</b><small></small><kbd>4</kbd></button>
+    </div>
+    <div id="buildActions" hidden>
+      <button id="backPlans" title="返回建造蓝图"><svg class="icon"><use href="#i-back"/></svg><b>返回</b></button>
+      <button data-work="repair"><svg class="icon"><use href="#i-parts"/></svg><b>修复</b><small></small><kbd>R</kbd></button>
+      <button data-work="upgrade"><svg class="icon"><use href="#i-upgrade"/></svg><b>升级</b><small></small><kbd>I</kbd></button>
+      <button data-work="reload"><svg class="icon"><use href="#i-ammo"/></svg><b>装弹</b><small></small><kbd>L</kbd></button>
+      <button data-work="scrap"><svg class="icon"><use href="#i-scrap"/></svg><b>拆除</b><small></small></button>
+    </div>
+    <button id="closeBuild" aria-label="收起建造" title="返回战斗 (Esc)"><svg class="icon"><use href="#i-x"/></svg><span>收起</span></button>
+  </section>
+  <section id="labPanel" hidden>
+    <div role="dialog" aria-modal="true" aria-labelledby="labHeading" id="labWindow">
+      <div class="labHead">
+        <svg class="icon"><use href="#i-lab"/></svg>
+        <h2 id="labHeading">小队科技</h2><strong id="labBalance"></strong>
+        <time id="labTime"></time>
+        <button id="labClose" class="square" aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button>
+      </div>
+      <div id="labRisk">
+        <svg class="icon"><use href="#i-dna"/></svg>
+        <b></b><i></i><span></span>
+      </div>
+      <div id="techPaths" aria-label="小队共享科技"></div>
+      <div id="buildingPath" hidden>
+        <div id="gradePath"></div>
+        <div id="branchPaths" role="group" aria-label="选择建筑专精"></div>
+      </div>
+      <div id="labFoot">
+        <div><strong id="labTitle"></strong><p id="labEffect"></p></div>
+        <button id="labConfirm"></button>
+      </div>
+      <p id="labNotice" role="status"></p>
+    </div>
+  </section>
+  <section id="atlas" hidden aria-label="战术地图">
+    <div><h2>港区地图</h2><span id="location"></span><button id="closeMap" aria-label="关闭地图">关闭 ×</button></div>
+    <button id="chart" aria-label="在地图上标记"><canvas width="1200" height="765"></canvas></button>
+    <p><b>医疗</b><b>弹药</b><b>零件</b><b>武器</b><b>警报</b>点击标记 · 战斗继续</p>
+    <p id="campLegend"><b>核心</b><b>废料</b><b>来袭</b>点击标记 · 战斗继续</p>
+  </section>
+  <section id="vote" hidden>
+    <div><h2 id="voteHeading">小队决策</h2><span id="voteRule"></span><b id="clock"></b></div>
+    <div id="cards"></div>
+    <p id="nextWave"></p>
+  </section>
+  <div id="cue" hidden></div>
+  <div id="tip" hidden></div>
+  <button id="evacuation" hidden aria-label="跳过撤离画面">
+    <span>DOCK 07　/　EXTRACTION</span><b>小队撤离成功</b><small>点击跳过</small>
+  </button>
+  <button type="button" id="navBoat" hidden></button>
+  <div id="raidField" hidden></div>
+</section>
+<div id="scrim" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="dtitle" class="panel">
+    <div class="panel-head"><h2 id="dtitle">玩法说明</h2><button id="close" class="square" aria-label="关闭"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <section id="onlinePanel" hidden></section>
+    <section id="raidPanel" hidden></section>
+    <section id="zonesPanel" hidden>
+      <p>搜打撤　/　自由搜刮四区，随时撤离。第一支入港小队决定中央巢穴的首领。</p>
+      <div id="zoneCards"></div>
+      <p id="zoneHelp"></p>
+    </section>
+    <div id="journal" hidden>
+      <div id="logTitle"></div><p id="logStory"></p><strong id="logGoal"></strong><p id="logDecision"></p>
+      <div id="radioReplay" aria-label="重听无线电"></div>
+      <section id="rescueList" hidden></section>
+      <ol id="logHistory"></ol>
+      <button class="primary dismiss">返回战场</button>
+    </div>
+    <div id="guide" hidden>
+      <p class="goal">搜救、车队要赶在倒计时结束前推进。围城要白天建设、夜里守住核心。</p>
+      <dl>
+        <dt>搜打撤</dt><dd>在仓库选择带入物品，附加瞄具、枪口、弹匣，或在交易站买卖。出战时立即移出仓库。没带枪也有职业武器。进仓按 C 搜索，L 快捡，B / I 打开背包，手机点对应按钮。</dd>
+        <dt>风险</dt><dd>倒地后有 20 秒抢救。阵亡、放弃行动会掉落随身物品，队友可以捡回。短暂掉线请从原页面重连。职业基础装备与战员成长不受损失。</dd>
+        <dt>军械库</dt><dd>四区自由探索。西北风险最低，东南更危险且有高价战利品。中央首领可绕开。注意限时补给和敌队，物资先到先得。</dd>
+        <dt>撤回</dt><dd>开局即可撤离。M 打开地图选目的地，N 切换撤离点。在圈内按 T 或点呼叫，敌队进圈会打断 8 秒倒数。只有离开瞬间在圈内的生还者能带回装备。一队离开不影响其他队。</dd>
+        <dt>组队</dt><dd>扫码只打开首页。点顶部在线人数切换小队，也可另建小队。队员准备后由队长开局，可中途加入。</dd>
+        <dt>移动</dt><dd>拖左摇杆或按 WASD / 方向键。点冲刺或按 Shift，短暂无敌，可穿过尸群。</dd>
+        <dt>射击</dt><dd>四职业自动锁敌。按住右侧、空格、F 或鼠标左键开火，松开停火。拖右摇杆或用鼠标指向目标可优先选择方向。点弹药或按 R 换弹。</dd>
+        <dt>电台</dt><dd>搜救和车队每章会收到一次呼叫。点选方案或按 1 / 2 投票，战斗继续。全员作答后立即执行，超时按多数票，平票或无人应答执行第一项。点右上角笔记本或按 O 查阅行动日志。</dd>
+        <dt>支线</dt><dd>尖啸响起后，4 秒内由圈内队员按 Q 或点标记切断，失败会招来夹击。空投、弹链和围城接应有独立时限，错过支线仍能继续主任务。</dd>
+        <dt>模式</dt><dd>绝境搜救重视探索和救援。铁壁围城需要自建据点，守过五夜。末日车队要护送无人车，处理沿途故障。</dd>
+        <dt>无尽</dt><dd>无尽围城没有夜数限制。每五夜迎战暴君，黎明后继续守家。第 2、4、6、10、15 夜感染者进化，野外废料和仓库补货减少。缝合者治疗尸群，干扰者瘫痪机枪塔，蚀骨者腐蚀工事。及时标记能打断蓄力。</dd>
+        <dt>科技</dt><dd>无尽围城中点「科技」或按 N。选择研发项目，查看效果后确认。研究点全队共享，守过一夜获得 2 点，搜警报箱可得 1 点，每天最多两次。全部研发完毕后，警报箱改为奖励建材。</dd>
+        <dt>存档</dt><dd>无尽围城建好核心后自动保存。队长可从菜单进入「据点存档」，保存并让全队回到首页。下次在同一主机点「继续存档」，也可输入存档码。队友用原代号归队，点「接管」可换到未占用的原角色。若夜间失守，可选择白天备份。单人离线存档在当前浏览器。</dd>
+        <dt>搜刮</dt><dd>从仓库南门进入，靠近箱子点击搜刮或按 C。搜刮期间不能开火，离开会中断。不同箱子侧重弹药、医疗或零件。红箱会招来疾行者，留人守门。</dd>
+        <dt>背包</dt><dd>点左上角武器名或按 B。X 切枪，H 急救。靠近队友按 G 递急救包，J 递特殊武器。职业枪打空后用手枪自卫。特殊武器换下时会留在箱里。</dd>
+        <dt>零件</dt><dd>全队共享 12 个零件位。在背包里选择补给。Z 花 1 件为职业枪补 2 匣，Y 在隘口防线圈内花 2 件修复 35 点耐久，U 花 3 件呼叫空袭。铁壁围城的建材与零件分开计算。</dd>
+        <dt>技能</dt><dd>E 发动职业技能。V 使用战术。突击手用燃烧弹链压制，重装兵震退尸群，医护兵放诱饵吸引敌人，工程师用电弧陷阱封路。</dd>
+        <dt>变种</dt><dd>橙色殉爆者靠近时撤出爆炸圈。横向躲开红色突袭者的扑击。紫色号令者会让周围感染者狂热。破城者会投石砸毁工事，按 Q 标记可打断蓄力，重装兵的防护力场能保护工事。</dd>
+        <dt>标记</dt><dd>点标记或按 Q 指定集火目标，4 秒内全队对它造成双倍伤害。鼠标右键指定敌人或集合点。倒地时改为求救。</dd>
+        <dt>地图</dt><dd>点小地图或按 M 展开全港地图，再点地图选导航目的地，其他模式可直接标记。高地扩大射程，建筑挡住子弹，可沿道路绕行。</dd>
+        <dt>引雷</dt><dd>队友标记敌人后，4 秒内点「引雷」或按 Q 回应。协同雷击最多击中 6 个敌人，全队共享 12 秒冷却。</dd>
+        <dt>护送</dt><dd>接触两名失联者后，掩护他们步行抵达接应车。别把伤员落下。尖啸时靠近他们按 Q，倒地后有 12 秒可贴身抢救，医护兵也能用技能救人。每位获救者会给小队提供不同补给。</dd>
+        <dt>宝箱</dt><dd>目标完成后，靠近宝箱按 P 或点开箱。联合补给箱和特勤密箱需要两人靠近，只剩一人能战斗时可独开。全队分到临时补给和补给券。每章保住新券的一半，撤离时带回剩余部分，无尽模式每五夜结清。</dd>
+        <dt>成长</dt><dd>在首页点「成长」升级装备，出发前装备一件。切到「搜救关卡」选择行动，队长通关后可带全队挑战下一关。职业技能与小队牌组独立生效。</dd>
+        <dt>救援</dt><dd>靠近倒地队友 2 秒，多人救得更快。受伤会中断救援。过关自动救起，走近医疗包回血。</dd>
+        <dt>任务</dt><dd>携电池开火会引发短路。多人复电时一人运电池，另一人在电台接应。双塔同时站圈，躲开放电。单人可独自送电，依次接通双塔。静默搜仓、无伤取样、运电不短路各多拿 1 个零件。</dd>
+        <dt>车队</dt><dd>贴近车辆，击退贴车的感染者。抛锚时留人守车，派队友拆路障或接电缆。单人可直接离开车辆前往维修点。</dd>
+        <dt>围城</dt><dd>首日天黑前必须放置据点核心，全队只有一座，无法迁移。白天靠近废料堆自动拾取建材，进仓搜刮收获更多。地图红箭头是今晚的来袭方向，黄昏时尽快回防。第二夜起，非暴君夜守住开场 22 秒的支线目标可多拿 1 个零件。</dd>
+        <dt>建造</dt><dd>点「建造」或按 K，选择蓝图后点室外空地。按住拖动预览，松手放置。工事需在身边 4 格和核心 6 格内，队友可穿越。围墙阻挡尸群，机枪塔和地刺入夜自动启动。</dd>
+        <dt>维护</dt><dd>建造时点工事可升级、修复、装弹。白天能拆自己的工事回收一半建材。核心被毁全员失败。按右键、Esc 或关闭按钮返回战斗。</dd>
+        <dt>专精</dt><dd>无尽围城可升级核心，建材仓储上限从 36 提高到 52，再到 72。满仓会暂停拾取地面废料。点选工事，按「升级」或 I 查看路线。每座工事升到三级后独立选择专精，确认后不可切换。</dd>
+        <dt>隘口</dt><dd>入圈按住攻击操作重机枪。枪手停火后，圈内按住攻击的队友可以接管。松开让枪管降温，过热后暂时切回随身武器。队友守侧翼，靠近备用弹链即可补弹。留零件抢修，防线被攻破会导致行动失败。</dd>
+        <dt>决策</dt><dd>投票同时选择升级与后续路线，铁壁围城改为选择升级和黎明补给。点牌或按 1 / 2 / 3。单人即选即生效，多人全员选好后自动确认。最高票结果全队共享，平票时取靠左选项。</dd>
+        <dt>撤离</dt><dd>铁壁围城要在第五夜击败暴君，天亮自动撤离。搜救和车队在暴君钻地时分守两处封锁器，躲开地裂。击杀后回停机坪，留人接应。第五章表决决定接应 18 秒或 30 秒。已有 8 人或 8 箱血清时，机组会支援。超时或全员倒地时行动失败。</dd>
+      </dl>
+      <button class="primary dismiss">知道了</button>
+    </div>
+    <div id="teams" hidden>
+      <p>选择要加入的小队，或在首页另建小队。</p>
+      <div id="teamList"></div>
+      <button class="primary dismiss">返回首页</button>
+    </div>
+    <div id="share" hidden>
+      <div id="sharebody"><div id="qr"></div><section><p id="inviteInfo">手机连上同一 Wi-Fi，用相机扫码加入。也可以在浏览器输入下方地址。</p><div id="addresses"></div></section></div>
+      <button class="leave" id="shareHome">返回首页</button>
+    </div>
+    <section id="careerPanel" hidden>
+      <div class="rankStrip">
+        <strong id="rankLevel"></strong>
+        <div><div id="rankXP"></div><div class="xpTrack"><i id="rankBar"></i></div></div>
+        <b id="rankCash"></b>
+      </div>
+      <div class="armTabs">
+        <button id="armTab">战前整备</button><button id="routeTab">搜救关卡</button>
+        <small id="careerRecord"></small>
+      </div>
+      <div id="armView">
+        <div id="armList"></div>
+        <div class="armSpec">
+          <div class="blueprint"><i id="armIcon"></i></div>
+          <div class="armTitle"><h3 id="armName"></h3><span id="armNote"></span></div>
+          <p id="armDesc"></p>
+          <ol id="armStats"></ol>
+          <div class="armActions"><button id="equipGear"></button><button id="upgradeGear"></button></div>
+        </div>
+      </div>
+      <div id="routeView" hidden></div>
+      <p id="armHint"></p>
+      <div id="careerSave"></div>
+    </section>
+    <section id="archives" hidden>
+      <div id="archiveSlot" hidden>
+        <div class="archiveBadge"><small id="archiveLabel">存档码</small><strong id="archiveNumber"></strong></div>
+        <p id="archiveDetail"></p>
+        <p id="archiveHelp"></p>
+        <button id="writeSave" type="button" class="primary">立即保存</button>
+        <button id="closeSave" type="button">保存并结束本次联机</button>
+      </div>
+      <div id="archivePicker" hidden>
+        <form id="archiveForm">
+          <label for="archiveInput">输入这台主机上的存档码</label>
+          <div><input id="archiveInput" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="XXXX-XXXX-XXXX" spellcheck="false"><button type="submit">读档</button></div>
+        </form>
+        <p id="archiveIntro"></p>
+        <div id="archiveList"></div>
+        <label id="archiveFallback"><input type="checkbox" id="archiveDawn">从当天白天的备份恢复</label>
+      </div>
+      <p id="archiveMessage" role="status"></p>
+    </section>
+    <div id="settings" hidden>
+      <p id="gameNote">联机对局仍在继续</p>
+      <div id="gear"></div>
+      <div class="settings-row">
+        <button class="sound"><svg class="icon"><use href="#i-sound"/></svg><span>音效</span></button>
+        <button class="invite"><svg class="icon"><use href="#i-qr"/></svg>邀请队友</button>
+      </div>
+      <div class="settings-row">
+        <button id="radio">战术语音开</button>
+        <button id="motion"><svg class="icon"><use href="#i-motion"/></svg><span>动态效果</span></button>
+        <button id="controls"><svg class="icon"><use href="#i-help"/></svg>玩法说明</button>
+      </div>
+      <div class="settings-row">
+        <button id="quality" title="切换画质，设置保存在本机">画质 · 自动</button>
+        <button id="screenMode" hidden>全屏游戏</button>
+        <button id="saveMenu" type="button" hidden>据点存档</button>
+      </div>
+      <button class="primary dismiss">继续战斗</button><button class="leave">退出对局 · 返回首页</button>
+    </div>
+    <div id="results" hidden>
+      <div id="summary"></div><div id="runHaul" hidden></div><div id="raidHaul" hidden></div><p id="report"></p><div id="scores"></div><p id="record"></p><p id="afterword" hidden></p>
+      <button class="primary" id="retry">再来一局<svg class="icon"><use href="#i-arrow"/></svg></button><button class="leave">返回首页</button>
+    </div>
+  </div>
+</div>
+<div id="toast" hidden role="status" aria-live="polite"></div>
+<aside id="missionFlash" role="status" aria-live="polite" aria-atomic="true" hidden>
+  <svg viewBox="0 0 48 52" aria-hidden="true">
+    <path class="crest" d="M24 1 46 9v18L24 51 2 27V9Z"/>
+    <path class="check" d="m12 23 8 8 16-17"/>
+    <path class="cross" d="M15 14l18 18m0-18L15 32"/>
+  </svg>
+  <div><div class="reportLabel"><b></b><small></small></div><strong></strong><p></p></div>
+</aside>
+<script src="terrain.js"></script>
+<script src="fortress.js"></script>
+<script src="raid.js"></script>
+<script src="evacuees.js"></script>
+<script src="campaign.js"></script>
+<script src="radio-lines.js"></script>
+<script src="career.js"></script>
+<script src="abilities.js"></script>
+<script src="story.js"></script>
+<script src="bosses.js"></script>
+<script src="port-raid.js"></script>
+<script src="match.js"></script>
+<script src="operations.js"></script>
+<script src="encounters.js"></script>
+<script src="missions.js"></script>
+<script src="game.js"></script>
+<script src="checkpoint.js"></script>
+<script src="arena.js"></script>
+<script src="charts.js"></script>
+<script src="flatport.js"></script>
+<script src="art.js"></script>
+<script src="portraits.js"></script>
+<script src="three.min.js"></script>
+<script src="district.js"></script>
+<script src="port.js"></script>
+<script src="actors.js"></script>
+<script src="vehicles.js"></script>
+<script src="ordnance.js"></script>
+<script src="stronghold.js"></script>
+<script src="quay.js"></script>
+<script src="scene.js"></script>
+<script src="radio-bank.js"></script>
+<script src="audio.js"></script>
+<script src="build-ui.js"></script>
+<script src="hud.js"></script>
+<script src="archives.js"></script>
+<script src="mission-ui.js"></script>
+<script src="gear-art.js"></script>
+<script src="career-ui.js"></script>
+<script src="raid-model.js"></script>
+<script src="raid-ui.js"></script>
+<script src="dock.js"></script>
+<script src="explore-ui.js"></script>
+<script src="room.js"></script>
+<script src="online.js"></script>
+<script src="client.js"></script>
+</body>
+</html>
