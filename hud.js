@@ -36,6 +36,16 @@
   icon($('fortify').querySelector('i'),'armor');
   icon($('support').querySelector('i'),'strike');
   let previousTeam, previousChoices, currentRole, lastMap = -Infinity;
+  const zones=$('aimZones');
+  // Preserve the selected lock while showing a transient direct mouse hit.
+  function zone(choice,live=choice){
+    if(zones.dataset.choice===choice&&zones.dataset.live===live)return;
+    zones.dataset.choice=choice;zones.dataset.live=live;
+    for(const button of zones.children){
+      button.setAttribute('aria-pressed',button.dataset.zone===choice);
+      button.classList.toggle('tracking',button.dataset.zone===live);
+    }
+  }
   const expanded = () => !$('atlas').hidden;
   function expand(on,s,id) {
     $('atlas').hidden=!on;
@@ -681,6 +691,10 @@
     const shield = p.shielded && s.fields.reduce((ttl, f) =>
       f.type === 'shield' && Math.hypot(f.x - p.x, f.y - p.y) <= f.r + .2 ? Math.max(ttl, f.ttl) : ttl, 0);
     const enemy = p.aimTarget!=null&&(s.zombies.find(z=>z.id===p.aimTarget)||s.rivals?.find(q=>q.id===p.aimTarget));
+    const unavailable=!p.hp||s.phase!=='playing'||p.mounted||p.weapon==='frag';
+    if(zones.firstElementChild.disabled!==unavailable){
+      for(const button of zones.children)button.disabled=unavailable;
+    }
     const held=$('attack').getAttribute('aria-pressed')==='true';
     const idle=held&&p.hp&&!p.reload&&!p.search&&!enemy&&(p.mounted||p.weapon==='saw');
     set($('attack').querySelector('span'),idle?'索敌':'开火');
@@ -790,5 +804,5 @@
       ...s.upgrades.map(id => item('p', id, Game.UPGRADES[id].name+'　'+Game.UPGRADES[id].desc)));
   }
 
-  window.Hud = { update, results, gear, portrait, icon, expanded, expand };
+  window.Hud = { update, results, gear, portrait, icon, expanded, expand, zone };
 })();

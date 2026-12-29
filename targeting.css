@@ -1,0 +1,57 @@
+/* Keep the three hit zones reachable without opening another combat panel. */
+#play{--zone-height:36px}
+#play #aimZones{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;
+  height:var(--zone-height);
+}
+#play #hud #aimZones button{
+  --accent:#d9e7c9;min-width:0;padding:0;gap:3px;height:100%;
+  color:#bbc4c1;font-size:13px;letter-spacing:0;
+  background:#101313df;border:1px solid #d7ddcf33;border-bottom:2px solid transparent;
+  transition:none;touch-action:none;
+}
+#play #hud #aimZones [data-zone="head"]{--accent:#ffad7d}
+#play #hud #aimZones [data-zone="legs"]{--accent:#81ddf7}
+#play #hud #aimZones button.tracking{
+  color:var(--accent);border-bottom-color:currentColor;
+  background:color-mix(in srgb,var(--accent) 14%,#080e0ef7);
+}
+#play #hud #aimZones button:disabled{opacity:.46;border-bottom-color:transparent}
+#play #hud #aimZones button:focus-visible{outline:1px solid currentColor}
+#aimZones svg{height:20px;width:14px;fill:currentColor}
+#aimZones svg :last-child{opacity:.36}
+#aimZones kbd{font-size:11px;padding-inline:3px;color:inherit;opacity:.83}
+#play #crew{margin-top:calc(var(--zone-height) + 4px)}
+.touch #aimZones kbd,#play.constructing #aimZones kbd,#play:has(#orders:not([hidden])) #aimZones kbd{display:none}
+/* The radio occupies the left lane on small screens. Keep it off the
+   targeting controls and leave the lower corners free for both sticks. */
+@media(orientation:landscape) and (min-width:635px) and (max-height:555px){
+  #play #crew:empty + #dispatch:not(.liveOrder){
+    left:calc(var(--l) + var(--vital-size) + 6px);
+    width:clamp(140px,20vw,212px);
+  }
+}
+@media(orientation:portrait) and (max-width:710px){
+  #play #crew:not(:empty) + #dispatch{
+    right:var(--r);left:auto;translate:none;
+    width:min(400px,calc(100% - var(--l) - var(--r) - var(--vital-size) - 6px));
+  }
+}
+@media(max-width:1000px),(max-height:660px){
+  #aimZones kbd{display:none}
+  #play #hud #aimZones button{font-size:12px}
+}
+@media(max-width:620px){
+  #play #hud #aimZones button{gap:1px}
+  #aimZones svg{width:11px;height:16px}
+}
+@media(max-height:540px){
+  #play{--zone-height:32px}
+}
+@media(max-height:355px){
+  #play{--zone-height:28px}
+  #play #crew{gap:1px}
+  #play #crew>div{padding-block:0;height:15px}
+  #play #crew i{height:2px;margin-top:0}
+  #play #crew b,#play #crew span{font-size:10px}
+}

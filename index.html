@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="explore.css">
 <link rel="stylesheet" href="online.css">
 <link rel="stylesheet" href="lineup.css">
+<link rel="stylesheet" href="targeting.css">
 </head>
 <body>
 <svg aria-hidden="true" class="sheet" xmlns="http://www.w3.org/2000/svg">
@@ -261,6 +262,17 @@
           <svg class="icon"><use href="#i-parts"/></svg><b id="parts"></b>
         </span>
       </button>
+      <div id="aimZones" role="group" aria-label="选择感染者瞄准部位">
+        <button data-zone="head" title="瞄准头部 · 高伤，开火间隔加长 (1)" aria-label="瞄准头部" aria-pressed="false">
+          <svg viewBox="0 0 16 24" aria-hidden="true"><circle cx="8" cy="4" r="3"/><path d="M2 9l3-2h6l3 2-2 6H4zM4 16h8v6H9l-1-4-1 4H4z"/></svg>头<kbd>1</kbd>
+        </button>
+        <button data-zone="body" title="瞄准胸部 · 持续压制 (2)" aria-label="瞄准胸部" aria-pressed="true">
+          <svg viewBox="0 0 16 24" aria-hidden="true"><path d="M2 9l3-2h6l3 2-2 6H4z"/><path d="M5 4a3 3 0 1 1 6 0 3 3 0 1 1-6 0M4 16h8v6H9l-1-4-1 4H4z"/></svg>胸<kbd>2</kbd>
+        </button>
+        <button data-zone="legs" title="瞄准腿部 · 击倒后迫使感染者爬行 (3)" aria-label="瞄准腿部" aria-pressed="false">
+          <svg viewBox="0 0 16 24" aria-hidden="true"><path d="M4 16h8v6H9l-1-4-1 4H4z"/><path d="M5 4a3 3 0 1 1 6 0 3 3 0 1 1-6 0M2 9l3-2h6l3 2-2 6H4z"/></svg>腿<kbd>3</kbd>
+        </button>
+      </div>
     </div>
     <div id="round">
       <div class="chapter">
@@ -427,6 +439,9 @@
         <dt>组队</dt><dd>扫码只打开首页。点顶部在线人数切换小队，也可另建小队。队员准备后由队长开局，可中途加入。</dd>
         <dt>移动</dt><dd>拖左摇杆或按 WASD / 方向键。点冲刺或按 Shift，短暂无敌，可穿过尸群。</dd>
         <dt>射击</dt><dd>四职业自动锁敌。按住右侧、空格、F 或鼠标左键开火，松开停火。拖右摇杆或用鼠标指向目标可优先选择方向。点弹药或按 R 换弹。</dd>
+        <dt>部位</dt><dd>点左上角「头 / 胸 / 腿」或按 1 / 2 / 3 切换。默认瞄胸时，鼠标直接点中感染者的头或腿也能精准射击。瞄头伤害高，开火间隔延长一半。瞄腿可击倒感染者，迫使其爬行。重型更难击倒。建造、无线电和投票优先使用数字键。</dd>
+        <dt>镜头</dt><dd>游戏菜单可切换标准与近景。按 = 拉近，按 − 拉远。近景更便于看清动作，注意小地图上的侧翼来敌。</dd>
+        <dt>击飞</dt><dd>重装兵霰弹枪和新星贴身开火能将感染者轰飞。首领免疫击倒和击飞，须先破防。榴弹、固定机枪、供血囊和敌队干员不区分部位。</dd>
         <dt>电台</dt><dd>搜救和车队每章会收到一次呼叫。点选方案或按 1 / 2 投票，战斗继续。全员作答后立即执行，超时按多数票，平票或无人应答执行第一项。点右上角笔记本或按 O 查阅行动日志。</dd>
         <dt>支线</dt><dd>尖啸响起后，4 秒内由圈内队员按 Q 或点标记切断，失败会招来夹击。空投、弹链和围城接应有独立时限，错过支线仍能继续主任务。</dd>
         <dt>模式</dt><dd>绝境搜救重视探索和救援。铁壁围城需要自建据点，守过五夜。末日车队要护送无人车，处理沿途故障。</dd>
@@ -523,6 +538,7 @@
       </div>
       <div class="settings-row">
         <button id="quality" title="切换画质，设置保存在本机">画质 · 自动</button>
+        <button id="cameraRange" title="按 = 拉近镜头，按 - 恢复标准视野" aria-pressed="false">镜头 · 标准</button>
         <button id="screenMode" hidden>全屏游戏</button>
         <button id="saveMenu" type="button" hidden>据点存档</button>
       </div>
@@ -569,6 +585,8 @@
 <script src="three.min.js"></script>
 <script src="district.js"></script>
 <script src="port.js"></script>
+<script src="motion-capture.js"></script>
+<script src="skinned.js"></script>
 <script src="actors.js"></script>
 <script src="vehicles.js"></script>
 <script src="ordnance.js"></script>

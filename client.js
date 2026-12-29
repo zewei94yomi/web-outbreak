@@ -50,7 +50,8 @@ function applyMotion(){
 }
 applyMotion();
 $('motion').onclick=()=>{motion=!motion;save('motion',motion?'1':'0');applyMotion()};
-const input={mx:0,my:0,ax:0,ay:0,fire:false,assist:true};
+const input={mx:0,my:0,ax:0,ay:0,fire:false,assist:true,zone:'body'};
+let zoneChoice='body';
 let muted=read('mute')==='1';
 const audio=window.OutbreakAudio;
 let radio=read('radio')!=='0';
@@ -116,6 +117,17 @@ const presets={auto:'自动',fast:'流畅',fine:'精细'};
 let quality=read('quality');
 if(!Object.hasOwn(presets,quality))quality='auto';
 Art.quality(quality);
+function cameraRange(close){
+  $('cameraRange').setAttribute('aria-pressed',String(close));
+  set($('cameraRange'),close?'镜头 · 近景':'镜头 · 标准');
+  Art.combatZoom(close?1.62:1);
+}
+function chooseRange(close){
+  cameraRange(close);
+  save('closeView',close?'1':'0');
+}
+cameraRange(read('closeView')==='1');
+$('cameraRange').onclick=()=>chooseRange($('cameraRange').getAttribute('aria-pressed')!=='true');
 function graphicsLabel(){
   const gl=document.documentElement.classList.contains('webgl');
   $('quality').disabled=!gl;
@@ -428,11 +440,13 @@ function tip(text,duration=3000){
 }
 function beginRound(){
   MissionUI.reset();RaidUI.reset();Dock.reset();Explore.reset();
+  zoneChoice=input.zone='body';delete input.zoneTarget;
+  Hud.zone(zoneChoice);
   soundFailed=false;
   endFlyby();
   roundEnded=false;lastEvent=0;
   dialog(null);Art.reset();
-  tip(touch?'自动锁敌 · 按住右侧开火，松手停火':'自动锁敌 · 按住空格或左键开火 · WASD 移动 · M 地图',3900);
+  tip(touch?'点左上角切换头、胸、腿 · 按住右侧开火':'WASD 移动 · 按住空格或左键开火 · 1 / 2 / 3 瞄头、胸、腿',3900);
 }
 function home(){
   MissionUI.reset();RaidUI.reset();Dock.reset();Explore.reset();
@@ -664,11 +678,23 @@ function syncInput(force=false){
   if(input.fire!==shooting)$('attack').setAttribute('aria-pressed',shooting);
   input.fire=shooting;
   input.ax=input.ay=0;
+  input.zone=zoneChoice;
+  delete input.zoneTarget;
   if(shooting&&fire){[input.ax,input.ay]=Art.direction(fire.x,fire.y)}
   else if(shooting&&mouseDown&&mouse&&!keys.has('Space')&&!keys.has('KeyF')){
-    const [x,y]=Art.origin(),[dx,dy]=Art.direction(mouse.x-x,mouse.y-y),d=Math.hypot(dx,dy);
-    if(d>5){input.ax=dx/d;input.ay=dy/d}
+    // A direct click is a direction plus a requested zone, never a forced
+    // hit. The host still chooses the first target with line of sight.
+    const pick=Art.pickZone(mouse.x,mouse.y,state,me);
+    const [x,y]=Art.origin();
+    const [dx,dy]=pick?[pick.dx,pick.dy]:Art.direction(mouse.x-x,mouse.y-y);
+    const d=Math.hypot(dx,dy);
+    if(d>(pick ? .01 : 5)){input.ax=dx/d;input.ay=dy/d}
+    if(pick&&zoneChoice==='body'&&pick.zone!=='body'){
+      input.zone=pick.zone;
+      input.zoneTarget=pick.id;
+    }
   }
+  Hud.zone(zoneChoice,input.zone);
   dispatch(force)
 }
 function resetStick(id){
@@ -677,6 +703,7 @@ function resetStick(id){
 }
 function clearControls(){
   mouseDown=false;mouse=null;attackPointer=null;keys.clear();
+  input.zone=zoneChoice;delete input.zoneTarget;Hud.zone(zoneChoice);
   $('attack').setAttribute('aria-pressed','false');
   resetStick('move');resetStick('fire');
   input.mx=input.my=input.ax=input.ay=0;input.fire=false;dispatch(true)
@@ -742,6 +769,19 @@ function release(e){
   syncInput(true);
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])field.addEventListener(event,release);
+const zoneButtons=[...$('aimZones').children];
+function selectZone(button){
+  if(!active()||button.disabled||state?.phase!=='playing'||RaidUI.open()||Hud.expanded()||!$('pack').hidden)return;
+  zoneChoice=button.dataset.zone;
+  unlock();syncInput(true);
+}
+for(const button of zoneButtons){
+  button.onpointerdown=e=>{
+    if(e.pointerType==='mouse'||button.disabled)return;
+    e.preventDefault();selectZone(button);
+  };
+  button.onclick=e=>{if(!e.pointerType||e.pointerType==='mouse')selectZone(button)};
+}
 const attack=$('attack');
 attack.onpointerdown=e=>{
   if(!active()||RaidUI.open()||state?.phase!=='playing'||Hud.expanded()||e.button!==0||attackPointer!==null)return;
@@ -824,6 +864,11 @@ addEventListener('keydown',e=>{
   if(!active())return;
   if(e.code==='KeyM'){e.preventDefault();if(!e.repeat)toggleMap();return}
   if(Hud.expanded())return;
+  if(['Equal','Minus','NumpadAdd','NumpadSubtract'].includes(e.code)&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&$('pack').hidden){
+    e.preventDefault();
+    if(!e.repeat)chooseRange(e.code==='Equal'||e.code==='NumpadAdd');
+    return;
+  }
   if(e.code==='KeyB'||e.code==='KeyI'&&state?.mode==='raid'){e.preventDefault();if(!e.repeat)backpack();return}
   if(state?.mode==='raid'&&$('pack').hidden&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     if(e.code==='KeyL'){e.preventDefault();if(!e.repeat)RaidUI.take();return}
@@ -843,6 +888,12 @@ addEventListener('keydown',e=>{
   }
   if(/^Digit[12]$/.test(e.code)&&state?.phase==='playing'&&!e.repeat&&MissionUI.pick(Number(e.code.slice(-1))-1)){
     e.preventDefault();return;
+  }
+  if(state?.phase==='playing'&&/^Digit[123]$/.test(e.code)&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&
+     !BuildUI.open()&&$('orders').hidden){
+    e.preventDefault();
+    if(!e.repeat)selectZone(zoneButtons[Number(e.code.at(-1))-1]);
+    return;
   }
   if(e.code==='KeyT'){e.preventDefault();if(!e.repeat)$('station').click();return}
   const vote=/^Digit[123]$/.test(e.code)&&state?.choices[Number(e.key)-1];

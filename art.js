@@ -292,7 +292,7 @@ for(const [role,len] of Object.entries({assault:19,medic:15,engineer:23,guard:18
   });
 }
 const canvas=$('world'),c=canvas.getContext('2d',{alpha:false});
-let arena,port,dpr=1,scale=1,W=1,H=1,cx=0,cy=0,meX=0,meY=0,flash=0,shake=0,tick=0;
+let arena,port,dpr=1,scale=1,zoom=1,W=1,H=1,cx=0,cy=0,meX=0,meY=0,flash=0,shake=0,tick=0;
 let live=new Map(),effects=[],vignette,skills;
 let motion=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const splats=[],hits=new Map(),recoil=new Map();
@@ -301,11 +301,81 @@ function resize(){
   // Cap the backing texture on high-DPI desktop displays and tablets.
   dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(4608000/(W*H)));
   canvas.width=W*dpr;canvas.height=H*dpr;
-  scale=Math.max(W/1550,H/1210,Math.min(W,H)/(Math.min(W,H)<620?515:700));
+  scale=zoom*Math.max(W/1550,H/1210,Math.min(W,H)/(Math.min(W,H)<620?515:700));
   const ring=Math.max(W,H)*.61;
   vignette=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.27,W/2,H/2,ring);
   vignette.addColorStop(0,'#00141a00');vignette.addColorStop(1,'#010914a3');
   c.imageSmoothingEnabled=false;
+}
+// Screen-space picks are hints. Resolve a covered or overlapping target on
+// the host first. A click on a rear head cannot turn into a front headshot.
+const parts=['body','head','legs'];
+function findZone(x,y,s,id,projectPart){
+  const me=s.players.find(p=>p.id===id);
+  if(!me||!me.hp||me.mounted||me.weapon==='frag')return;
+  let best=Infinity,choice;
+  for(const z of s.zombies){
+    if(z.vessel||!z.hp||Math.abs(z.x-me.x)>800||Math.abs(z.y-me.y)>800)continue;
+    for(const zone of parts){
+      const [u,v,r]=projectPart(z,zone);
+      const dx=x-u,dy=y-v;
+      const score=(dx*dx+dy*dy)/(r*r);
+      if(score<1&&score<best){
+        best=score;
+        choice={id:z.id,zone,dx:z.x-me.x,dy:z.y-me.y};
+      }
+    }
+  }
+  return choice;
+}
+function aimedPart(input,p,z){
+  if(p.mounted||p.weapon==='frag'||z.hostile||z.vessel||
+    input.zoneTarget!=null&&input.zoneTarget!==z.id)return 'body';
+  return input.zone||'body';
+}
+function zoneSight(c,x,y,r,zone,fire){
+  if(zone==='body')return Charts.reticle(c,x,y,r,fire);
+  const head=zone==='head',color=head?'#ff9f65':'#80e2ff';
+  const a=clamp(r*.69,8,27)+(fire?0:2),b=a*.55;
+  c.save();c.translate(x,y);
+  c.beginPath();
+  if(head){
+    for(let i=0;i<4;i++){
+      c.rotate(Math.PI/2);
+      c.moveTo(a*.94,-a*.34);c.arc(0,0,a,-.35,.35);
+      c.moveTo(a-2,0);c.lineTo(a+4.5,0);
+    }
+  }else for(const side of [-1,1]){
+    c.moveTo(side*(a-4),-b);c.lineTo(side*a,-b);c.lineTo(side*a,b);c.lineTo(side*(a-4),b);
+    c.moveTo(side*(a+4),0);c.lineTo(side*(a-2),0);
+  }
+  c.lineWidth=4;c.strokeStyle='#07131ec9';c.stroke();
+  c.lineWidth=1.7;c.strokeStyle=color;c.stroke();
+  c.beginPath();c.arc(0,0,fire?2.1:1.65,0,TAU);
+  c.fillStyle=fire?'#fff4cf':color;c.strokeStyle=ink;c.lineWidth=1.65;c.stroke();c.fill();c.restore();
+}
+function contact(e){
+  if(e.type==='deflect')return '格挡';
+  if(e.zone==='head')return e.type==='kill'?'爆头':'头部';
+  if(e.cripple)return '击倒';
+  if(e.blast)return '击飞';
+  return e.zone==='legs'?'腿部':'';
+}
+function flatPoint(z,zone){
+  const d=z.r/(z.type==='boss'?15:10),face=Math.cos(z.a)<0?-1:1;
+  const x=zone==='head'?2:0,y=zone==='head'?(z.type==='boss'?-16:-9):zone==='legs'?8:0;
+  if(z.crawl){
+    const along=zone==='head'?10:zone==='legs'?-10:0;
+    return [z.x+d*face*along,z.y+d*(zone==='head'?1:6)-(z.lift||0)*.72];
+  }
+  const kneel=z.kneel?clamp((.72-z.kneel)*7,0,1):0;
+  return [z.x+x*d*face,z.y+d*(y+(zone==='legs'?0:6*kneel))-(z.lift||0)*.72];
+}
+function pickZone(x,y,s,id){
+  return findZone(x,y,s,id,(p,zone)=>{
+    const z=live.get(p.id)||p,[u,v]=flatPoint(z,zone);
+    return [W/2+(u-cx)*scale,H/2+(v-cy)*scale,Math.max(4,z.r*scale*(zone==='body'?.79:.61))];
+  });
 }
 function reset(){
   window.Stronghold?.reset();
@@ -328,7 +398,17 @@ function event(e,id){
   if(e.type==='rage'||e.type==='boss'||e.type==='strike'||e.type==='chain')shake=4;
   if(e.type==='blast'&&e.effect!=='ember'&&Math.hypot((e.x-cx)*scale+W/2-meX,(e.y-cy)*scale+H/2-meY)<170*scale)shake=3;
   if(burstEvents.has(e.type)||civicEvents.has(e.type)){
-    effects.push({...e,born,local:e.by===id&&!e.remote});
+    const shot=e.type==='shot',contact=e.type==='kill'||e.type==='hit'||e.type==='deflect';
+    const z=(shot||contact)&&live.get(e.endId??e.target);
+    const event={...e,born,local:e.by===id&&!e.remote};
+    if(z?.type&&!z.vessel){
+      const zone=shot&&e.endId!=null&&e.endId!==e.target?'body':e.zone;
+      const [x,y]=flatPoint(z,zone);
+      if(shot){event.x2=x;event.y2=y}
+      else{event.x=x;event.y=y}
+      if(e.blast&&e.type==='kill')event.flying={...z,x:e.x,y:e.y};
+    }
+    effects.push(event);
     if(effects.length>160)effects.shift();
   }
 }
@@ -461,7 +541,7 @@ function damaged(img,x,y,age){
 }
 function zombie(z,t){
   const fast=z.type==='fast',boss=z.type==='boss',tank=z.type==='tank',spit=z.type==='spitter';
-  const stride=Math.sin(t*(fast ? .018 : .009)+z.id);
+  const stride=Math.sin(t*(z.crawl?.014:fast?.018:.009)+z.id);
   const d=z.r/(boss?15:10),hit=hits.get(z.id),age=t-hit?.born;
   const img=hordes[z.enraged?'rage':z.type]||hordes.normal;
   c.save();c.translate(z.x,z.y);c.scale(Math.cos(z.a)<0?-d:d,d);
@@ -477,10 +557,34 @@ function zombie(z,t){
     circle(0,-2,4+Math.sin(t*.006),'#ff4165',1.4);
     box(-2,-6,2,4,paper);c.restore();return;
   }
+  const kneel=z.kneel?clamp((.72-z.kneel)*7,0,1):0;
+  if(z.air){
+    c.translate(0,-(z.lift||0)*.72/d);
+    const k=1-z.air/z.airMax;
+    const roll=z.corpse&&!z.crawl?Math.PI*.5*k:motion?.84*Math.sin(Math.PI*k):0;
+    c.rotate((Math.cos(z.pushDir-z.a)>0?1:-1)*roll);
+  }
+  if(z.crawl){
+    // The palms reach and plant alternately while both feet drag behind.
+    const strideX=z.moving?stride:0;
+    for(const s of [-1,1]){
+      const hand=13+s*strideX*5;
+      line(-3,6+s*2,-15+s*strideX*2,7+s*3,ink,6);
+      line(-3,6+s*2,-15+s*strideX*2,7+s*3,'#4a5156',4);
+      line(1,4,hand,7+s*5,ink,6);
+      line(1,4,hand,7+s*5,infectedPalette[z.type].s,4);
+      box(hand-1,5+s*5,4,4,infectedPalette[z.type].f);
+    }
+    box(-9,1,17,10,ink);box(-8,2,15,8,infectedPalette[z.type].g);
+    c.drawImage(img,1,1,22,17,-1,-6+strideX,20,15);
+    glow(13,1+strideX,6,spit?'#e5ff0070':'#ff1c0b80');
+    c.restore();zombieStatus(z,t);return;
+  }
   for(const side of [-1,1]){
-    const x=side*(boss?7:4)-3,y=foot+side*stride*(fast?3:1.5);
+    const x=side*(boss?7:4)-3-side*kneel*2,y=foot+(1-kneel)*side*stride*(fast?3:1.5);
     box(x,y-6,boss?8:6,8,ink);box(x+1,y-6,boss?5:3,5,boss?'#613044':'#32464f');
   }
+  if(kneel){c.translate(0,6*kneel);c.rotate(.28*kneel)}
   if(hit&&motion){
     const impulse=(boss?1.3:tank?2.2:4.3)*hit.power*Math.exp(-age*.012)*Math.cos(age*.026);
     const slide=Math.cos(hit.dir)*impulse*(Math.cos(z.a)<0?-1:1);
@@ -556,10 +660,15 @@ function zombie(z,t){
     glow(6,-6,6,spit?'#e5ff0070':'#ff1c0b80');
   }
   c.restore();
-  if(z.hp<z.maxHp||tank||boss){
-    const col=boss?'#ff613c':spit?'#dbe938':'#ff684c';
-    box(z.x-z.r,z.y-2*z.r-2,z.r*2,5,ink);
-    box(z.x-z.r,z.y-2*z.r-2,2*z.r*z.hp/z.maxHp,3,col);
+  zombieStatus(z,t);
+}
+function zombieStatus(z,t){
+  if(z.corpse)return;
+  if(z.hp<z.maxHp||z.type==='tank'||z.type==='boss'){
+    const col=z.type==='boss'?'#ff613c':z.type==='spitter'?'#dbe938':'#ff684c';
+    const top=z.y-(z.crawl?1:2)*z.r-2-(z.lift||0)*.72;
+    box(z.x-z.r,top,z.r*2,5,ink);
+    box(z.x-z.r,top,2*z.r*z.hp/z.maxHp,3,col);
   }
   if(z.marked){
     const r=z.r+7+Math.sin(t*.012)*2;
@@ -908,7 +1017,16 @@ function effect(e,t){
   }else if(type==='heal'||type==='revive'){
     c.globalAlpha=clamp(2-2*d,0,1);label(type==='heal'?'+'+e.amount:'救起',x,y-68-(motion?d*36:0),17,'#8cffbe');
   }else if(type==='hit'||type==='kill'||type==='deflect'){
-    const dead=type==='kill',blocked=type==='deflect',hue=blocked?'#89e5ff':dead?'#ff6a45':e.weak?'#ffc361':paper;
+    const dead=type==='kill',blocked=type==='deflect';
+    const hue=blocked?'#89e5ff':e.zone==='head'?'#ffb45b':e.zone==='legs'?'#84e1ff':dead?'#ff6a45':e.weak?'#ffc361':paper;
+    if(e.flying){
+      const z=e.flying,duration=.19+e.blast*.0019,k=clamp(d/duration,0,1);
+      const a=e.pushDir??e.dir,distance=e.blast*k*(2-k);
+      const lift=(e.lift||0)*(1-k)+4*k*(1-k)*(7+e.blast*.21);
+      c.globalAlpha=clamp((duration+.16-d)*7,0,1);
+      if(c.globalAlpha>0)zombie({...z,x:z.x+Math.cos(a)*distance,y:z.y+Math.sin(a)*distance,
+        pushDir:a,lift,air:Math.max(.001,duration-d),airMax:duration,corpse:true},t);
+    }
     const dir=(e.dir||0)+(blocked?Math.PI:0);
     c.globalAlpha=Math.max(0,1-d*3.8);
     if(d<.06)circle(x,y-4,10,'#fff2bdaa');
@@ -922,7 +1040,8 @@ function effect(e,t){
         line(x+5*u,y-6+5*v,x+10*u,y-6+10*v,hue,1.9);
       }
       c.globalAlpha=Math.max(0,1-d*2.35);
-      label(blocked?'格挡':e.amount,x+13*(e.id%3-1),y-23-(motion?d*70:0),dead?17:14,hue);
+      const name=contact(e);
+      label([name,e.amount].filter(Boolean).join(' '),x+13*(e.id%3-1),y-23-(motion?d*70:0),dead?17:14,hue);
     }
   }else if(type==='chain'){
     c.globalAlpha=clamp(2-d*3.5,0,1);
@@ -1356,7 +1475,7 @@ function draw(s,id,t,input){
   for(const p of s.players.concat(s.zombies,evacuees,rivals)){
     if(p.status==='lost'||p.status==='safe')continue;
     const key=p.profile?'c'+p.id:p.type?p.id:'p'+p.id,old=live.get(key),o={...p};
-    if(old&&Math.hypot(p.x-old.x,p.y-old.y)<80){
+    if(old&&!p.air&&Math.hypot(p.x-old.x,p.y-old.y)<80){
       o.x=old.x+(p.x-old.x)*smooth;o.y=old.y+(p.y-old.y)*smooth;
       o.moving=Math.abs(old.x-p.x)+Math.abs(old.y-p.y)>.8;
     }
@@ -1427,7 +1546,9 @@ function draw(s,id,t,input){
   const lock=next.get(me.aimTarget)||(me.aimTarget!=null&&next.get('p'+me.aimTarget));
   if(me.hp&&lock&&visible(lock,90)&&window.Charts){
     const radius=lock.hostile?20:lock.r;
-    Charts.reticle(c,lock.x,lock.y-radius*.35,radius*1.32,!!input.fire);
+    const zone=aimedPart(input,me,lock);
+    const [x,y]=lock.hostile?[lock.x,lock.y-7]:flatPoint(lock,zone);
+    zoneSight(c,x,y,radius*1.32,zone,!!input.fire);
   }
   // A tank in the foreground must not hide the survivor the user controls.
   player(me,t,true);
@@ -1469,6 +1590,8 @@ function draw(s,id,t,input){
 }
 window.Art={
   reset,event,draw,colors,portrait,tacticsLayer,atmosphere,civicLabels,
+  combatZoom:value=>{scale*=value/zoom;zoom=value},
+  findZone,pickZone,zoneSight,aimedPart,contact,
   origin:()=>[meX,meY],
   world:(x,y)=>[cx+(x-W/2)/scale,cy+(y-H/2)/scale],
   ground:(x,y)=>{
