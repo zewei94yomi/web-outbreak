@@ -517,7 +517,7 @@ function receive(s){
     Art.event(e,me);
     soundFrame(()=>audio.event(e,me,s));
     switch(e.type){
-      case 'raid':if(e.all||e.by===me)tip(e.text,2200);break;
+      case 'raid':if((e.all||e.by===me)&&!RaidUI.receipt(e.text))tip(e.text,2200);break;
       case 'challenge':tip(e.text,2900);break;
       case 'rescueContact':tip('接到两名幸存者 · 放慢脚步，护送到接应车',3000);break;
       case 'rescueAmbush':tip('前面有埋伏 · 保护落后的伤员',2100);break;
@@ -554,7 +554,10 @@ function receive(s){
       case 'workshop':
         if(e.by===me||e.action!=='fabricate')tip(({fabricate:'备用弹药已补充',fortify:'防线已抢修',support:'空袭已呼叫 · 标记引导打击'})[e.action]+' · 零件 −'+e.cost,1700);
         break;
-      case 'sidearm':if(e.by===me)tip(touch?'弹药耗尽 · 点背包补弹':'切换应急手枪 · Z 消耗 1 零件补弹',2400);break;
+      case 'sidearm':
+        if(e.by===me)tip(p.raid?.bag.some(i=>i.key==='ammo')?'切换应急手枪 · 在背包点通用弹盒，补充职业备弹':
+          touch?'弹药耗尽 · 点背包补弹':'切换应急手枪 · Z 消耗 1 零件补弹',2400);
+        break;
       case 'stall':tip('车队急停 · 查看维修位置',1800);break;
       case 'gate':tip(s.players.filter(p=>p.connected).length>1?'圈内按住开火可接管空闲机枪 · 队友取弹链':'按住攻击架枪 · 可暂时离开取弹链',2300);break;
       case 'overheat':if(e.by===me)tip('枪管过热 · 暂用随身武器，短点射可散热',1850);break;
@@ -574,7 +577,11 @@ function receive(s){
         toast(name+'警报 · '+(e.count?'疾行者正向南门靠近':'留意南门'),2100);
         break;
       }
-      case 'empty':if(e.by===me)tip('特殊弹药已耗尽 · 切回职业武器',1500);break;
+      case 'empty':
+        if(e.by===me)tip(!p.raid?'特殊弹药已耗尽 · 切回职业武器':
+          !p.raid.bag.some(i=>i.key==='ammo')?'携行枪已空 · 搜刮通用弹盒或打开背包换枪':
+          touch?'携行枪已空 · 点左上角弹量补弹并换回':'携行枪已空 · 按 R 用 1 盒弹药补弹并换回',2300);
+        break;
       case 'give':{
         const item=Game.WEAPONS[e.item]?.name||'急救包';
         if(e.target===me)tip('队友递来了'+item);
@@ -803,7 +810,7 @@ MissionUI.bind({tap,sound:type=>soundFrame(()=>fx(type,true)),replay:id=>{
 }});
 addEventListener('keydown',e=>{
   if(RaidUI.open()){
-    if(['Escape','KeyB','KeyI'].includes(e.code)&&!e.repeat){e.preventDefault();RaidUI.close()}
+    if(!e.repeat&&RaidUI.key(e))e.preventDefault();
     return;
   }
   if(BuildUI.key(e))return;
@@ -818,8 +825,12 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyM'){e.preventDefault();if(!e.repeat)toggleMap();return}
   if(Hud.expanded())return;
   if(e.code==='KeyB'||e.code==='KeyI'&&state?.mode==='raid'){e.preventDefault();if(!e.repeat)backpack();return}
-  if(state?.mode==='raid'&&$('pack').hidden){
+  if(state?.mode==='raid'&&$('pack').hidden&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
     if(e.code==='KeyL'){e.preventDefault();if(!e.repeat)RaidUI.take();return}
+    if(e.code==='KeyK'){e.preventDefault();if(!e.repeat)RaidUI.takeAll();return}
+    if(e.code==='BracketLeft'||e.code==='BracketRight'){
+      e.preventDefault();if(!e.repeat)RaidUI.cycle(e.code==='BracketRight'?1:-1);return
+    }
     if(state.port&&['KeyN','KeyT'].includes(e.code)){
       e.preventDefault();if(!e.repeat)e.code==='KeyN'?Explore.next():Explore.extract();return
     }
@@ -959,7 +970,7 @@ function frame(now){
       if(practice.mode==='endless')archives.soloSave(practice)
     }
     if(state&&!recovering)Art.draw(state,me,now,input)
-  }else if(!document.hidden)Art.lobby(role,now,staged,!!modal);
+  }else if(!document.hidden&&!$('lineup')?.open)Art.lobby(role,now,staged,!!modal);
 }
 requestAnimationFrame(frame);
 })();

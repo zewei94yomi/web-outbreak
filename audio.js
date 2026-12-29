@@ -440,11 +440,24 @@
         }
         break;
       }
+      case 'deflect':
+        if(allow('ricochet',self?.12:.25)){
+          emit('plate',self?.46:.24,1.49*spread(.11));
+          emit('bolt',.21,1.69,.033);
+        }
+        break;
       case 'hit': case 'kill': {
-        if (!allow(e.type,self ? .053:.104)) break;
-        const dead=e.type==='kill';
-        emit(dead?'splatter':e.id%2?'hitA':'hitB',(dead ? .27:.16)*(self?1:.52),spread(.17));
-        if (self && dead && allow('confirm',.12)) tone(1520,790,.06,.045,.015,pan*.4);
+        const dead=e.type==='kill',weight=Math.min(1.55,e.force||1);
+        if(!allow(e.type+(self?'Local':'World'),self?.059:.135))break;
+        // Short transient, body resonance and a delayed, wetter tail. Use
+        // separate rate limits so a teammate cannot suppress local feedback.
+        emit(e.id%2?'hitA':'hitB',(self?.43:.24),spread(.13)*(1.26-weight*.23));
+        if(dead||weight>1.38)emit('splatter',dead?.38:.2,spread(.18),.029);
+        if(self){
+          tone(dead?153:197,dead?39:55,.125+.044*weight,.18*weight*level,.006,pan);
+          if(dead&&allow('confirm',.12))tone(1550,760,.075,.055,.029,pan*.4);
+          if(e.weak&&allow('armourCrack',.14))emit('bolt',.3,1.39,.012);
+        }
         break;
       }
       case 'hurt':

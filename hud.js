@@ -311,15 +311,26 @@
     const site=Game.nearby(s,p);
     const playing=s.phase==='playing'&&p.hp>0;
     const parts=s.parts,st=s.station;
-    const low=p.sidearm||(!p.mounted&&!gun&&p.reserve===0);
+    const carried=p.raid&&Raid.carried(p);
+    const boxes=p.raid?.bag.filter(v=>v.key==='ammo').length||0;
+    const refill=!!carried&&Raid.ammoTarget(p)===carried.id;
+    const low=p.sidearm||(!p.mounted&&!gun&&p.reserve===0)||(refill&&!boxes&&carried.rounds<=5);
     $('bag').disabled=!playing;
-    $('reload').disabled=!!(gun||p.mounted||p.sidearm||(parts!=null&&!p.reserve));
+    $('reload').disabled=p.raid?!Raid.canReload(p):!!(gun||p.mounted||p.sidearm||(parts!=null&&!p.reserve));
+    const reload=gun&&p.raid&&p.ammo>=p.mag?'弹匣已满':
+      refill&&boxes?'用 1 盒弹药补充'+Raid.items[carried.key].name:
+      gun&&p.raid?'携行枪需要弹药盒':p.raid&&!p.reserve&&boxes?'用 1 盒弹药补充职业枪':'换弹';
+    if($('reload').title!==reload+' (R)'){
+      $('reload').title=reload+' (R)';
+      $('reload').setAttribute('aria-label',reload);
+    }
     set($('gunName'),p.mounted?'重机枪':p.sidearm?'应急手枪':gun?.name||Game.ROLES[p.role].weapon);
     set($('ammo'),p.sidearm?'∞':p.reload?'换弹':p.ammo);
     set($('mag'),p.mounted?'发':p.sidearm?'单发':p.reload?p.reload.toFixed(1):'/ '+p.mag);
     $('reload').style.setProperty('--ammo',p.mounted||p.sidearm?'100%':
       100*(p.reload?1-p.reload/p.reloadMax:p.ammo/p.mag)+'%');
-    set($('reserve'),p.mounted?'弹链':p.sidearm?'需补弹':gun?'限弹':parts==null?'背包':'备 '+p.reserve);
+    set($('reserve'),p.mounted?'弹链':refill&&boxes?(carried.rounds?'弹盒 '+boxes:'R 补枪'):
+      gun&&p.raid?(p.ammo<=5?'缺弹盒':'弹盒 0'):p.sidearm?'需补弹':gun?'限弹':parts==null?'背包':'备 '+p.reserve);
     set($('armor'),'◇ '+(p.plates||0));
     set($('kits'),p.kits||0);
     set($('parts'),parts??'–');
@@ -341,7 +352,7 @@
     const gift=Game.partner(s,p),recipient=Game.partner(s,p,true);
     $('swap').disabled=!playing||!p.special||p.mounted;
     $('kit').disabled=!playing||!p.kits||p.hp>=p.maxHp;
-    $('pass').disabled=!playing||!p.special||!recipient;
+    $('pass').disabled=!playing||!(p.raid?carried:p.special)||!recipient;
     $('give').disabled=!playing||!p.kits||!gift;
     // Hotkeys trigger these same buttons, even with the pack closed.
     const canRepair=st?.kind==='siege'&&st.started&&
@@ -367,12 +378,18 @@
     const main=parts==null?'职业武器 · 可持续换弹':
       '弹匣 '+p.primaryAmmo+'/'+p.primaryMag+' · 备用 '+p.reserve+'/'+p.capacity;
     slot('primarySlot',p.role,Game.ROLES[p.role].weapon,main,!gun&&!p.mounted&&!p.sidearm);
-    slot('specialSlot',special?.icon||'drum',special?.name||'特殊武器',special?special.desc.replace(/^\d+/,p.rounds):'进入仓库搜刮获得',!!gun&&!p.mounted);
+    if(carried){
+      const def=Raid.guns[carried.key];
+      const rounds=carried.rounds+'/'+Raid.stats(carried).mag+' 发 · ';
+      slot('specialSlot',def.icon,def.name,rounds+(boxes?'弹药盒 '+boxes+' 个 · 可在背包指定补弹':'需搜刮弹药盒'),!!gun);
+    }else slot('specialSlot',special?.icon||'drum',special?.name||'特殊武器',special?special.desc.replace(/^\d+/,p.rounds):'进入仓库搜刮获得',!!gun&&!p.mounted);
     $('kit').firstChild.nodeValue='急救 +'+(s.upgrades.includes('triage')?'65':'45');
     const recipients=[];
     if(!$('give').disabled)recipients.push('递包给 '+gift.name);
     if(!$('pass').disabled)recipients.push('递枪给 '+recipient.name);
-    set($('recipient'),recipients.length?recipients.join('　'):s.players.length>1?'靠近队友可递急救包或备用武器':'特殊武器打空后自动切回职业武器');
+    set($('recipient'),recipients.length?recipients.join('　'):s.players.length>1?'靠近队友可递急救包或备用武器':
+      p.raid?'携行枪打空后仍在背包 · 有弹药盒时按 R 补弹并换回':'特殊武器打空后自动切回职业武器');
+    set($('fabricate').querySelector('b'),p.raid?'补职业弹':'补充弹药');
     $('partLine').hidden=$('craft').hidden=$('craftHint').hidden=parts==null;
     if(parts!=null) {
       set($('teamParts'),parts+'/12');

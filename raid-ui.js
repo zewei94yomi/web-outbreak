@@ -61,7 +61,18 @@
     $('raidField').innerHTML=
       '<div id="raidQuick" hidden></div><section id="raidPack" aria-label="行动背包" hidden>'+
       '<div id="rkBagHead"></div><div id="rkCarry"></div><div id="rkBagBody"><div id="rkNearby"></div><div id="rkPockets"></div></div>'+
-      '<div id="rkBagInspect"></div></section>';
+      '<div id="rkBagInspect"></div><span id="rkReceipt" hidden role="status"></span></section>';
+    const note=el('span');
+    note.id='rkQuickReceipt';note.hidden=true;note.setAttribute('role','status');
+    $('bag').querySelector('.stockrow').append(note);
+    $('raidQuick').addEventListener('wheel',e=>{
+      if(!e.deltaY||fieldActive()||near.length<2)return;
+      e.preventDefault();
+      if(e.timeStamp<nextWheel)return;
+      nextWheel=e.timeStamp+115;
+      cycle(Math.sign(e.deltaY));
+    },{passive:false});
+    let nextWheel=0;
     const obs=new MutationObserver(()=>{
       if($('raidPanel').hidden){
         RaidModel.finish();stamp=null;confirm=null;
@@ -70,7 +81,8 @@
     obs.observe($('raidPanel'),{attributes:true,attributeFilter:['hidden']});
     // Mobile emulation and some touch browsers delegate presses to the
     // movement surface in a parent listener. Never let an inventory tap fire.
-    for(const ev of ['pointerdown','pointerup','pointermove','mousedown','mouseup']){
+    // Let releases reach the window if a held shot ends over the quick row.
+    for(const ev of ['pointerdown','pointermove','mousedown']){
       $('raidField').addEventListener(ev,e=>e.stopPropagation());
     }
   }
@@ -133,8 +145,11 @@
     b.dataset.item=item.id;b.dataset.type=d.type;b.dataset.tier=d.tier;
     b.setAttribute('aria-label',[name,tag].filter(Boolean).join(' · '));
     b.append(pic(item),el('span',null,name));
-    if(tag)b.append(el('em',null,tag));
-    else if(hasGun(item))b.append(el('em',null,item.rounds+' / '+Raid.stats(item).mag));
+    if(hasGun(item)){
+      b.append(el('em',null,[tag,item.rounds+'/'+Raid.stats(item).mag+(item.mods.length?' · '+item.mods.length+' 配':'')].filter(Boolean).join(' ')));
+      b.title=gunTag(item);
+      b.setAttribute('aria-label',[name,tag,gunTag(item)].filter(Boolean).join(' · '));
+    }else if(tag)b.append(el('em',null,tag));
     return b;
   }
   function group(name,right){
@@ -326,17 +341,86 @@
     }
     $('rkAngle').textContent=(candidate?'改装预览　':'')+(art.querySelector('canvas')?'拖动旋转　360°':'物品图鉴');
   }
-  function send(action,id){api.tap({raid:{action,id}})}
+  // Physical guns keep their individual rounds, modifications and instance IDs.
+  // Identical supplies only share a row in this view. Moving one always sends
+  // one real ID, even if the other team takes a drop between two snapshots.
+  let batch=[],swapIn=null,swapOut=null,caution=null,ammoFor=null,pendingPick=null,manualPick=null;
+  let noteTimer,quickNoteTimer;
+  const ownGun=()=>Raid.carried(fieldPlayer);
+  const quickSpace=()=>Raid.capacity-fieldPlayer.raid.used;
+  const fitsExchange=size=>fieldPlayer.raid.bag.some(i=>itemOf(i).size+quickSpace()>=size);
+  const floorBy=id=>near.find(d=>d.id===id);
+  const bagBy=id=>fieldPlayer.raid.bag.find(v=>v.id===id);
+  const shortMod={scope:'长镜',reflex:'红点',brake:'破甲',suppressor:'消音',drum:'长匣',quick:'快供'};
+  function gunTag(i,compact=false){
+    const gun=Raid.stats(i);
+    const mods=i.mods.map(k=>compact?shortMod[k]||Raid.items[k].name:Raid.items[k].name);
+    return i.rounds+'/'+gun.mag+' 发'+(mods.length?' · '+mods.join(compact?' ':' / '):'');
+  }
+  function grouped(list){
+    const rows=[],byKey=new Map();
+    for(const entry of list){
+      const i=entry.item||entry,key=i.key+(entry.droppedBy===fieldPlayer.id?'-self':'');
+      if(!hasGun(i)&&byKey.has(key)){
+        const stack=byKey.get(key);
+        stack.count++;
+        if(entry.id===marked)stack.id=entry.id;
+        continue;
+      }
+      const row={item:i,id:entry.id,count:1};
+      rows.push(row);
+      if(!hasGun(i))byKey.set(key,row);
+    }
+    return rows;
+  }
+  function receipt(text){
+    if(!fieldActive()){
+      if($('raidQuick').hidden||!$('pack').hidden)return false;
+      const note=$('rkQuickReceipt');
+      note.textContent=text;note.hidden=false;
+      clearTimeout(quickNoteTimer);
+      quickNoteTimer=setTimeout(()=>note.hidden=true,1600);
+      return true;
+    }
+    const node=$('rkReceipt');
+    node.textContent=text;
+    node.hidden=false;
+    clearTimeout(noteTimer);
+    noteTimer=setTimeout(()=>node.hidden=true,2200);
+    return true;
+  }
+  function unmark(){
+    swapIn=swapOut=caution=ammoFor=pendingPick=null;
+  }
+  function send(action,id,other={}){
+    unmark();
+    if(fieldActive()&&(action==='take'||action==='exchange')){
+      pendingPick={id:floorBy(id).item.id,until:performance.now()+1800};
+    }else if(action==='use'&&id===marked){
+      // Keep the next box and recipient selected after the host accepts.
+      const item=bagBy(id);
+      const next=fieldPlayer.raid.bag.find(v=>v.id!==id&&v.key===item?.key);
+      if(next){
+        pendingPick={id:next.id,after:id,until:performance.now()+1800};
+        ammoFor=other.target;
+      }
+    }
+    api.tap({raid:{action,id,...other}});
+    if(fieldActive())pack();
+  }
   function close(){
     if(!fieldActive())return false;
     $('raidPack').hidden=true;
+    clearTimeout(noteTimer);$('rkReceipt').hidden=true;
+    unmark();
     marked=null;fieldKey=null;
     api.clearControls?.();return true;
   }
   function reset(){
     close();
-    fieldState=null;fieldPlayer=null;near=[];pickId=null;
+    fieldState=null;fieldPlayer=null;near=[];batch=[];pickId=manualPick=null;
     $('raidQuick').hidden=true;
+    clearTimeout(quickNoteTimer);$('rkQuickReceipt').hidden=true;
     delete $('raidQuick').dataset.last;
     $('raidField').hidden=true;
   }
@@ -350,65 +434,238 @@
     pack();
     return true;
   }
-  function take(){
-    if(!pickId||fieldActive()||!near.some(d=>d.id===pickId))return false;
-    const d=near.find(d=>d.id===pickId);
-    if(itemOf(d.item).size+fieldPlayer.raid.used>Raid.capacity)return toggle();
-    send('take',pickId);return true;
+  function take(id=pickId){
+    const d=floorBy(id);
+    if(!d)return false;
+    const size=itemOf(d.item).size;
+    if(size>quickSpace()){
+      if(!fieldActive()&&!toggle())return false;
+      unmark();marked=id;
+      if(fitsExchange(size))swapIn=id;
+      else receipt('请先腾出 '+(size-quickSpace())+' 格');
+      pack();
+    }else send('take',d.id);
+    return true;
+  }
+  function takeAll(){
+    if(batch.length){send('takeAll');return true}
+    if(near.some(d=>d.droppedBy!==fieldPlayer.id)&&!fieldActive())return toggle();
+    return false;
+  }
+  function cycle(direction){
+    if(near.length<2)return false;
+    const current=near.findIndex(d=>d.id===pickId);
+    pickId=manualPick=near[(current+near.length+direction)%near.length].id;
+    quickRow();
+    return true;
+  }
+  function quickRow(){
+    const d=floorBy(pickId),quick=$('raidQuick');
+    $('raidField').hidden=!d&&!fieldActive();
+    quick.hidden=!d;
+    if(!d)return;
+    const item=d.item,def=itemOf(item),full=def.size>quickSpace();
+    const action=full?(fitsExchange(def.size)?'换入':'整理'):d.droppedBy===fieldPlayer.id?'捡回':'拾取';
+    const key=[d.id,action,quickSpace(),near.length,near.indexOf(d),batch.length,fieldPlayer.id].join(':');
+    if(quick.dataset.last===key)return;
+    quick.dataset.last=key;
+    const b=button('rkTake',null,()=>take(d.id));b.id='raidTake';
+    const tag=hasGun(item)?item.rounds+'/'+Raid.stats(item).mag+(item.mods.length?' · '+item.mods.length+' 配':' 发'):def.size+' 格';
+    b.dataset.tier=def.tier;
+    b.title=[action,def.name,hasGun(item)?gunTag(item):def.desc,cash(Raid.value(item))].join(' · ');
+    b.append(pic(item),row('rkCopy',el('b',null,def.name),el('small',null,action+' · '+tag+' · '+num(Raid.value(item)))),
+      el('kbd',null,'L'));
+    const next=button('rkNext',(near.indexOf(d)+1)+'/'+near.length+' ›',()=>cycle(1));
+    next.id='raidNext';next.hidden=near.length<2;
+    next.title='切换目标 · 滚轮 或 [ ]';next.setAttribute('aria-label','切换附近物资');
+    const all=button('rkCollect','全捡',takeAll);
+    all.append(el('kbd',null,'K'));all.id='raidAll';all.hidden=batch.length===0||near.length<2;
+    all.title='优先收取高价值物资 · 可装 '+batch.length+' 件';
+    const open=button('rkSee','背包',toggle);open.id='raidSee';
+    open.append(el('kbd',null,'B'));
+    open.title='查看附近 '+near.length+' 件物资与随身物品';
+    quick.replaceChildren(b,next,all,open);
+  }
+  function choose(id){
+    if(!fieldActive())return;
+    if(swapIn&&bagBy(id)){
+      swapOut=id;
+    }else{
+      unmark();marked=id;
+      if(floorBy(id))pickId=manualPick=id;
+    }
+    pack();
+  }
+  function discard(id){
+    const item=bagBy(id);
+    if(!item||!fieldActive()||swapIn)return;
+    // A second click is required only for an assigned gun or rare equipment.
+    if(caution!==id&&(item.id===fieldPlayer.raid.gun||itemOf(item).tier>=3||item.mods?.length)){
+      unmark();caution=marked=id;pack();return;
+    }
+    send('drop',id);
+  }
+  function exchange(){
+    const d=floorBy(swapIn),out=bagBy(swapOut);
+    if(!d||!out||itemOf(d.item).size>quickSpace()+itemOf(out).size)return;
+    send('exchange',d.id,{out:out.id});
+  }
+  function actionButton(label,action,fn,disabled=false,cls='rkCTA'){
+    const b=button(cls,label,fn,disabled);
+    b.dataset.action=action;
+    return b;
+  }
+  function bagEntry(entry,ground){
+    const {item,id,count}=entry,t=itemOf(item),gun=hasGun(item);
+    const equipped=!ground&&fieldPlayer.raid.gun===id,active=equipped&&fieldPlayer.weapon===item.key;
+    const label=t.name+(count>1?' ×'+count:'');
+    const state=active?'手持':equipped?'携行':gun&&!item.rounds?'空枪':
+      ground&&floorBy(id)?.droppedBy===fieldPlayer.id?'已放下':'';
+    const tag=gun?gunTag(item,true):t.size+' 格 · '+cash(Raid.value(item));
+    const selected=marked===id||swapOut===id;
+    const card=mark(button('rkEntry',null,()=>choose(id)),selected);
+    card.dataset.item=id;
+    const name=el('b',null,label);
+    if(state)name.prepend(el('em',null,state));
+    if(gun&&!ground)name.prepend(el('span',null,(fieldPlayer.raid.bag.filter(hasGun).indexOf(item)+1)+' '));
+    card.append(pic(item),row('rkCopy',name,el('small',null,tag)));
+    card.title=[label,gun?gunTag(item):tag,gun?t.size+' 格':t.desc].join(' · ');
+    let move;
+    if(ground){
+      const full=t.size>quickSpace();
+      const label=full?(fitsExchange(t.size)?'换入':'整理'):state==='已放下'?'捡回':'拾取';
+      move=actionButton(id===swapIn?'待换':label,'take',()=>take(id),id===swapIn,'rkTransfer');
+    }else if(swapIn){
+      const enough=t.size+quickSpace()>=itemOf(floorBy(swapIn).item).size;
+      move=actionButton(!enough?'不足':swapOut===id?'确认':'换出','exchange',()=>swapOut===id?exchange():choose(id),!enough,'rkTransfer');
+    }else{
+      const title=caution===id?'确认':count>1?'放 1':'放下';
+      move=actionButton(title,'drop',()=>discard(id),false,caution===id?'rkWarn':'rkDiscard');
+      move.title='放下 1 件 · 可右键或按 Delete';
+      card.oncontextmenu=e=>{e.preventDefault();discard(id)};
+    }
+    move.setAttribute('aria-label',move.textContent+' '+t.name);
+    const tile=row('rkTray',card,move);
+    tile.dataset.tier=t.tier;
+    tile.dataset.type=t.type;
+    if(equipped)tile.classList.add('rkAssigned');
+    return tile;
+  }
+  function inventory(id,title,empty,entries,ground){
+    const area=$(id),last=area.querySelector('.rkGrid')?.scrollTop||0;
+    const list=grouped(entries);
+    const grid=row('rkGrid',...list.map(v=>bagEntry(v,ground)));
+    const head=group(title+' · '+entries.length,'');
+    if(ground){
+      if(batch.length)head.append(actionButton('全捡 '+batch.length,'takeAll',takeAll,false,'rkAll'));
+    }else{
+      const p=fieldPlayer;
+      const held=ownGun();
+      if(held?.rounds>0&&!p.mounted){
+        head.append(actionButton(held.key===p.weapon?'切职业枪':'切携行枪','swap',()=>api.tap({swap:true}),false,'rkAll'));
+      }
+    }
+    area.replaceChildren(head,list.length?grid:el('div','rkEmpty',empty));
+    grid.scrollTop=last;
+  }
+  function useAmmo(strip,item,p){
+    const guns=p.raid.bag.filter(hasGun);
+    const targets=[...guns.map((g,i)=>({id:g.id,label:(i+1)+' · '+itemOf(g).name+' '+g.rounds+'/'+Raid.stats(g).mag,
+      gain:Math.min(Math.ceil(Raid.stats(g).mag/2),Raid.stats(g).mag-g.rounds)})),
+      {id:'primary',label:'职业备弹 '+p.reserve+'/'+p.capacity,gain:Math.min(p.primaryMag*2,p.capacity-p.reserve)}];
+    const suggested=targets.find(t=>t.id===Raid.ammoTarget(p));
+    const target=targets.find(t=>t.id===ammoFor)||suggested||targets[0];
+    const options=el('select','rkTarget');
+    options.setAttribute('aria-label','选择补弹目标');
+    for(const t of targets){
+      const entry=el('option',null,t.label);
+      entry.value=t.id;
+      options.append(entry);
+    }
+    options.value=target.id;
+    options.onchange=()=>{ammoFor=options.value;pack()};
+    strip.append(options,actionButton(target.gain?'补 '+target.gain+' 发':'弹药已满','use',
+      ()=>send('use',item.id,{target:target.id}),!target.gain));
   }
   function pack(){
-    const r=fieldPlayer.raid;
-    const signature=[marked,r.gun,...r.bag.map(i=>i.id+'_'+(i.rounds||0)),...near.map(d=>d.id)].join('/');
+    const p=fieldPlayer,r=p.raid;
+    if(pendingPick){
+      if(bagBy(pendingPick.id)&&(!pendingPick.after||!bagBy(pendingPick.after))){
+        marked=pendingPick.id;
+        pendingPick=null;
+      }else if(performance.now()>pendingPick.until)pendingPick=null;
+    }
+    if(swapIn&&!floorBy(swapIn)){
+      unmark();receipt('物资已被取走或超出距离');
+    }
+    if(swapOut&&!bagBy(swapOut))swapOut=null;
+    if(caution&&!bagBy(caution))caution=null;
+    if(!floorBy(marked)&&!bagBy(marked))marked=near[0]?.id||r.bag[0]?.id;
+    const signature=[marked,r.gun,p.weapon,p.primaryAmmo,p.reserve,p.hp>=p.maxHp,p.plates>=75,
+      swapIn,swapOut,caution,ammoFor,...r.bag.map(i=>i.id+'_'+(i.rounds||0)),...near.map(d=>d.id)].join('/');
     if(fieldKey===signature)return;
     fieldKey=signature;
-    const heading=$('rkBagHead');
     const old=button('rkLink','职业补给',()=>{close();api.oldPack?.()});
     old.hidden=!api.oldPack;
     const back=button('rkExit','返回战场',close);back.id='raidBack';
-    heading.replaceChildren(el('strong',null,'行动背包'),el('span',null,'战斗继续'),old,back);
+    $('rkBagHead').replaceChildren(el('strong',null,'行动背包'),el('span',null,'战斗继续'),old,back);
     $('rkCarry').replaceChildren(el('span',null,r.used+' / '+Raid.capacity+' 格'),gauge(r.bag),
-      el('strong',null,'携带估价　'+cash(r.bag.reduce((v,i)=>v+Raid.value(i),0))));
-    const d=near.find(x=>x.id===marked);
-    const field=d?d.item:r.bag.find(x=>x.id===marked);
-    if(!field&&r.bag.length+near.length){
-      marked=near[0]?.id||r.bag[0].id;
-      pack();return;
-    }
-    function choose(id){marked=id;pack()}
-    function inventory(id,title,empty,cards){
-      const area=$(id),last=area.querySelector('.rkGrid')?.scrollTop||0;
-      const grid=row('rkGrid',...cards);
-      area.replaceChildren(group(title,cards.length+' 件'),cards.length?grid:el('div','rkEmpty',empty));
-      grid.scrollTop=last;
-    }
-    inventory('rkNearby','附近物资','靠近掉落物查看',near.map(o=>
-      card(o.item,()=>choose(o.id),itemOf(o.item).size+' 格',marked===o.id)));
-    inventory('rkPockets','随身物品','背包为空',r.bag.map(i=>
-      card(i,()=>choose(i.id),r.gun===i.id?'携行':itemOf(i).size+' 格',marked===i.id)));
+      el('strong',null,'携带估价　'+cash(r.value)));
+    inventory('rkNearby','附近物资','靠近战利品即可拾取',near,true);
+    inventory('rkPockets','随身物品','空背包 · 仍可使用职业枪',r.bag,false);
     const strip=$('rkBagInspect');
+    const d=floorBy(marked),field=d?d.item:bagBy(marked);
     if(!field){
-      strip.replaceChildren(el('span','rkFaint','按 C 搜刮仓库，靠近物资后按 L 拾取。撤离时请亲自进入撤离区。'));
+      strip.replaceChildren(el('span','rkFaint','进仓搜刮物资，靠近后点拾取或按 L。撤离时请亲自进入撤离区。'));
       return;
     }
     const t=itemOf(field);
-    const info=hasGun(field)?field.rounds+' / '+Raid.stats(field).mag+' 发　'+
-      (field.mods.map(k=>Raid.items[k].name).join(' · ')||t.desc):t.desc;
-    strip.replaceChildren(row('rkCopy',el('b',null,t.name+'　'+cash(Raid.value(field))),el('small',null,info)));
-    if(d){
-      const noSpace=t.size+r.used>Raid.capacity;
-      const b=button('rkCTA',noSpace?'容量不足':'拾取',()=>send('take',d.id),noSpace);b.dataset.action='take';
-      strip.append(b);
+    const about=(name,info)=>strip.replaceChildren(row('rkCopy',el('b',null,name),el('small',null,info)));
+    function cancel(){unmark();pack()}
+    if(swapIn){
+      const out=bagBy(swapOut),enough=out&&itemOf(out).size+quickSpace()>=t.size;
+      const need=t.size-quickSpace();
+      about('换入 '+t.name+' · '+t.size+' 格',out?(enough?'放下 '+itemOf(out).name+(out.id===r.gun?'（携行枪）':''):'还差 '+(need-itemOf(out).size)+' 格，换一件更大的'):
+        '选一件至少占 '+need+' 格的随身物品');
+      strip.append(button(null,'取消',cancel),actionButton('确认交换','exchange',exchange,!enough));
+    }else if(caution){
+      about('放下 '+t.name+'？','其他人可以拾取这件装备');
+      strip.append(button(null,'取消',cancel),actionButton('确认放下','drop',()=>discard(field.id),false,'rkWarn'));
     }else{
-      const drop=button('rkSale','放下',()=>send('drop',field.id));drop.dataset.action='drop';
-      strip.append(drop);
-      if(t.type==='supply'||t.type==='gun'){
-        const use=t.type==='supply',equipped=r.gun===field.id;
-        const action=use?'use':'equip';
-        const b=button('rkCTA',use?'使用':equipped?'携行中':!field.rounds?'携行空枪':'装备',
-          ()=>send(action,field.id),!use&&equipped);
-        b.dataset.action=action;strip.append(b);
+      const info=hasGun(field)?gunTag(field)+' · '+t.size+' 格':t.desc;
+      about(t.name+'　'+cash(Raid.value(field)),info);
+      if(d){
+        const shortage=t.size-quickSpace();
+        const blocked=shortage>0&&!fitsExchange(t.size);
+        strip.append(actionButton(blocked?'需腾出 '+shortage+' 格':shortage>0?'选择交换':'拾取','take',()=>take(d.id),blocked));
+      }else if(field.key==='ammo'){
+        useAmmo(strip,field,p);
+      }else if(hasGun(field)){
+        const active=field.id===r.gun&&field.key===p.weapon;
+        const ammo=r.bag.find(i=>i.key==='ammo'),room=Raid.stats(field).mag-field.rounds;
+        if(room&&ammo)strip.append(actionButton('补弹 · 1 盒','use',()=>send('use',ammo.id,{target:field.id}),false,'rkAll'));
+        const emptySlot=!field.rounds&&field.id===r.gun;
+        const label=emptySlot?'需弹盒':!field.rounds?'携行空枪':active?'手持中':'装备';
+        if(!emptySlot||!ammo)strip.append(actionButton(label,'equip',()=>send('equip',field.id),active||emptySlot));
+      }else if(t.type==='supply'){
+        const full=field.key==='plates'?p.plates>=75:p.hp>=p.maxHp;
+        strip.append(actionButton(full?'已满':'使用','use',()=>send('use',field.id),full));
       }
     }
+  }
+  function key(e){
+    if(!fieldActive()||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('select'))return false;
+    if(e.code==='Escape'&&(swapIn||caution)){
+      unmark();pack();return true;
+    }
+    if(['Escape','KeyB','KeyI'].includes(e.code)){close();return true}
+    if(['Backspace','Delete'].includes(e.code)){
+      if(!swapIn&&bagBy(marked))discard(marked);
+      return true;
+    }
+    if(e.code==='KeyL'&&floorBy(marked)&&!swapIn){take(marked);return true}
+    if(e.code==='KeyK'&&!swapIn){takeAll();return true}
+    return false;
   }
   function update(s,p){
     if(!p?.raid||s.mode!=='raid'||s.phase!=='playing'){
@@ -417,28 +674,20 @@
     }
     fieldPlayer=p;fieldState=s;
     if(!p.hp||p.raid.status!=='live'){
-      close();pickId=null;near=[];$('raidField').hidden=true;$('raidQuick').hidden=true;return;
+      reset();return;
     }
-    const free=Raid.capacity-p.raid.used;
-    near=Raid.nearby(s,p).sort((a,b)=>Number(itemOf(a.item).size>free)-Number(itemOf(b.item).size>free)
+    near=Raid.nearby(s,p);
+    batch=near.length?Raid.quickList(s,p):[];
+    near.sort((a,b)=>Number(a.droppedBy===p.id)-Number(b.droppedBy===p.id)
+      ||Number(itemOf(a.item).size>quickSpace())-Number(itemOf(b.item).size>quickSpace())
       ||itemOf(b.item).tier-itemOf(a.item).tier||Raid.value(b.item)-Raid.value(a.item));
-    const d=near[0],quick=$('raidQuick');
-    $('raidField').hidden=!d&&!fieldActive();
-    quick.hidden=!d;
-    pickId=d?.id;
-    if(d){
-      const noSpace=itemOf(d.item).size>free;
-      const key=[d.id,p.raid.used,near.length].join(':');
-      if(quick.dataset.last!==key){
-        quick.dataset.last=key;
-        const b=button('rkTake',null,take);b.id='raidTake';
-        b.append(pic(d.item),el('span',null,noSpace?'背包已满':itemOf(d.item).name),el('kbd',null,'L'));
-        const packButton=button('rkSee','查看 '+near.length+' 件',toggle);
-        packButton.id='raidSee';
-        quick.replaceChildren(b,packButton);
-      }
+    const focus=floorBy(pickId);
+    if(!focus||(focus.droppedBy===p.id&&manualPick!==pickId&&batch.length)){
+      manualPick=null;
+      pickId=batch[0]?.id||near[0]?.id;
     }
+    quickRow();
     if(fieldActive())pack();
   }
-  window.RaidUI={bind,lobby,show,message,open:fieldActive,toggle,close,reset,update,take};
+  window.RaidUI={bind,lobby,show,message,open:fieldActive,toggle,close,reset,update,take,takeAll,cycle,key,receipt};
 })();

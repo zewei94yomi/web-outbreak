@@ -387,14 +387,14 @@
         b.ammo--;
         b.ready=g.t+(sniper ? .5 : [.36,.32,.25][i]);
         const shot=g._event('towerShot',b,owner.id,target.id,target);
-        shot.kind=b.type;shot.spec=b.spec;
-        g._damage(target,owner,sniper?8:[1,2,2][i]);
+        shot.kind=b.type;shot.spec=b.spec;shot.force=sniper?1.92:.93;
+        g._damage(target,owner,sniper?8:[1,2,2][i],shot);
         if(b.spec==='specB'){
           const next=g.zombies.find(z=>z!==target&&dist(z,target)<=125&&T.clear(z,target));
           if(next){
             const arc=g._event('towerShot',target,owner.id,next.id,next);
             arc.kind=b.type;arc.spec=b.spec;
-            g._damage(next,owner,2);
+            g._damage(next,owner,2,arc);
           }
         }
       }else{

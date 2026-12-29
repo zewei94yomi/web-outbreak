@@ -74,6 +74,9 @@
   const component = x => Number.isFinite(x) ? clamp(x, -1, 1) : 0;
   const decay = (v, dt) => v <= dt + 1e-8 ? 0 : v - dt;
   const active = p => p.connected && p.hp > 0;
+  // Heights and impulse describe the visible impact only. Combat stats, aim,
+  // AI and collision all continue to use the authoritative ground position.
+  const impactHeight=z=>z.vessel?14:z.type==='boss'?69:z.type==='tank'?47:z.type==='fast'?22:z.squad?43:34;
   const elite = z => z.type === 'boss' || z.type === 'spitter' || z.type === 'tank';
   function reach(a, b, range) {
     // Firing downhill extends the effective range by up to 20%.
@@ -111,8 +114,12 @@
 
   function partner(s,p,gun=false) {
     let target=null, best=sq(SHARE_RADIUS);
+    const field=gun&&p.raid&&Raid.carried(p);
     for(const q of s.players) {
-      if(!active(q)||p.id===q.id||(gun?q.special:q.kits>=3)) continue;
+      if(!active(q)||p.id===q.id)continue;
+      if(gun){
+        if(p.raid?!Raid.canReceive(q,field):q.special)continue;
+      }else if(q.kits>=3)continue;
       const d=distance2(p,q);
       if(d<=best&&Terrain.clear(p,q)){best=d;target=q}
     }
@@ -332,10 +339,20 @@
         if(this.camp&&Fortress.valid(data.build))u.build={op:data.build.op,x:data.build.x,y:data.build.y};
         if(data.tactic===true)u.tactic=true;
         for(const cmd of ['fabricate','support','fortify','search','kit','pass','give','swap']){
-          if(data[cmd]===true){u.action=cmd;break}
+          if(data[cmd]!==true)continue;
+          // Keep weapon changes in packet order with immediate bag actions.
+          // A later equip or drop must never change which gun gets handed off.
+          if(p.raid&&(cmd==='swap'||cmd==='pass')){
+            if(!data.raid)this._equipment(p,cmd);
+          }else u.action=cmd;
+          break;
         }
       }
-      if (data.reload === true && !p.equipped && !p.mounted) u.reload = true;
+      if(data.reload===true&&!p.mounted){
+        if(p.raid){
+          if(this.phase==='playing'&&!data.raid)Raid.reload(this,p);
+        }else if(!p.equipped)u.reload=true;
+      }
       if (data.dash === true) {
         u.dash = (u.mx || u.my) ? Math.atan2(u.my, u.mx)
           : Math.hypot(u.ax, u.ay) > 0.01 ? Math.atan2(u.ay, u.ax) : p.a;
@@ -426,14 +443,7 @@
       p.dashCd = Math.min(p.dashCd, p.dashMax);
     }
 
-    _interact(p,dt) {
-      if(p.control.build){
-        Fortress.build(this,p,p.control.build);
-        p.control.build=null;
-      }
-      const action=p.control.action;
-      p.control.action=null;
-      if(this.mode!=='classic'&&action)Operations.spend(this,p,action);
+    _equipment(p,action) {
       if (action==='swap' && p.special && !p.mounted) {
         p.equipped=!p.equipped;
         p.cooldown=Math.max(p.cooldown,.18);
@@ -443,8 +453,8 @@
         this.heal(p,this.upgrades.includes('triage')?65:45,p.id);
       } else if(action==='give'||action==='pass') {
         const gun=action==='pass', q=partner(this,p,gun);
-        if(q&&(gun?p.special:p.kits)){
-          const label=gun?p.special:'kit';
+        const label=gun?(p.raid?Raid.carried(p)?.key:p.special):'kit';
+        if(q&&(gun?label:p.kits)){
           if(gun&&p.raid){
             if(!Raid.pass(this,p,q))return;
           }else if(gun){
@@ -454,6 +464,19 @@
           p.shares++;
           this._event('give',p,p.id,q.id,q).item=label;
         }
+      }
+    }
+
+    _interact(p,dt) {
+      if(p.control.build){
+        Fortress.build(this,p,p.control.build);
+        p.control.build=null;
+      }
+      const action=p.control.action;
+      p.control.action=null;
+      if(action){
+        if(this.mode!=='classic')Operations.spend(this,p,action);
+        this._equipment(p,action);
       }
       if(action==='search'||p.box!=null) {
         const box=nearby(this,p);
@@ -651,13 +674,27 @@
       return this.pings.some(m => m.kind === 'focus' && m.target === z.id);
     }
 
-    _damage(z, p, amount) {
+    _impact(type,z,p,amount,shot) {
+      const e=this._event(type,z,p.id,z.id);
+      const origin=shot||p;
+      e.amount=amount;
+      e.dir=round(Math.atan2(z.y-origin.y,z.x-origin.x));
+      e.h=impactHeight(z);
+      e.force=type==='deflect'?.28:shot?.force||.78;
+      if(z.lord&&amount)e.weak=true;
+      return e;
+    }
+
+    _damage(z, p, amount, shot=null) {
       const marked = this._marked(z);
       if (this.upgrades.includes('hollow') && elite(z)) amount++;
       if (marked) amount *= 2;
       if(z.lord||z.vessel){
         amount=Bosses.damage(this,z,p,amount);
-        if(!amount)return;
+        if(!amount){
+          if(shot)this._impact('deflect',z,p,0,shot);
+          return;
+        }
       }
       if(z.type==='boss'&&this.mode!=='classic'&&this.station?.kind==='hunt'&&!z.surfaced) {
         // Pause the first health bar at the dive threshold, including when
@@ -673,7 +710,7 @@
           p.run.nextReturn=this.t+1.5;
         }
       }
-      this._event(z.hp > 0 ? 'hit' : 'kill', z, p.id, z.id).amount = amount;
+      this._impact(z.hp > 0 ? 'hit' : 'kill',z,p,amount,shot);
       // Recent damage, a fire-rate boost, cover or a live focus mark can earn
       // one assist per ally per kill, even when a head-on shot kills instantly.
       z.contributors ??= new Map();
@@ -758,7 +795,11 @@
         if(field)e.special=field;
         if(spec===MG)e.heavy=true;
         if(spec===PISTOL)e.pistol=true;
+        if(id!=null&&end)e.h=impactHeight(end);
+        e.force=e.pistol?.53:field==='frag'?1.82:field==='rail'?2.04:
+          buckshot?1.68:e.heavy?1.34:field==='saw'?1.11:e.weapon==='engineer'?1.52:e.weapon==='medic'?.68:1;
         Abilities?.shot(this,p,end,e);
+        return e;
       };
       const {target, manual, range} = lock;
       if (!target && !manual) return;
@@ -796,7 +837,7 @@
       if(target.squad){
         const rival=this._owner(target);
         if(!rival)return;
-        shot(target.id,target);
+        const bullet=shot(target.id,target);
         // PVP damage is calibrated separately from the infected's low HP.
         // Keep the revive window, armor and shields, and independent scoring.
         const amount=Math.min(43,Math.round(4+spec.damage*3+spec.interval*25));
@@ -804,7 +845,7 @@
         rival.hurt(target,amount,p.id);
         if(target.hp+target.plates<before){
           target.inv=Math.min(target.inv,.14);
-          this._event('hit',target,p.id,target.id).amount=before-target.hp-target.plates;
+          this._impact('hit',target,p,before-target.hp-target.plates,bullet);
           if(!target.hp){
             p.downs=(p.downs||0)+1;
             this._event('challenge',p).text='击倒敌队干员 · '+target.name;
@@ -823,14 +864,14 @@
         hits.push(...candidates.slice(0, buckshot ? 3 : field==='rail'?4:2));
         if (pierce) hits.sort((a, b) => distance2(p, a) - distance2(p, b));
       }
-      shot(target.id,pierce?hits.at(-1):target);
+      const bullet=shot(target.id,pierce?hits.at(-1):target);
       if(field==='frag'){
         this._event('blast',target,p.id,target.id).r=102;
         hits.push(...this.zombies.filter(z=>z!==target&&distance2(z,target)<=sq(102)&&Terrain.clear(z,target)));
       }
       for (const z of hits) {
         const damage = field==='frag'&&z!==target?4:buckshot && distance2(p, z) > sq(180) ? spec.damage-1 : spec.damage;
-        this._damage(z, p, damage);
+        this._damage(z, p, damage,bullet);
       }
     }
 
@@ -844,8 +885,9 @@
         const owner = this.players.find(p => p.id === f.by);
         f.cooldown += 0.29;
         f.a = Math.atan2(target.y - f.y, target.x - f.x);
-        this._event('shot', f, f.by, target.id, target).weapon = 'turret';
-        this._damage(target, owner, 1);
+        const bullet=this._event('shot', f, f.by, target.id, target);
+        bullet.weapon='turret';bullet.h=impactHeight(target);bullet.force=.84;
+        this._damage(target, owner, 1,bullet);
       }
     }
 

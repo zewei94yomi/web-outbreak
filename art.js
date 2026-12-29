@@ -311,14 +311,14 @@ function reset(){
   window.Stronghold?.reset();
   live.clear();splats.length=0;effects=[];hits.clear();recoil.clear();tick=flash=shake=0;resize();
 }
-const burstEvents=new Set(['belt','repulse','zap','interrupt','frenzy','pounce','tactic','dash','boost','pulse','turret','shield','shot','hit','kill','heal','revive','blast','rage','online','boss','ping','battery','dropBattery','relay','strike','extract','evac','chain']);
+const burstEvents=new Set(['belt','repulse','zap','interrupt','frenzy','pounce','tactic','dash','boost','pulse','turret','shield','shot','hit','kill','deflect','heal','revive','blast','rage','online','boss','ping','battery','dropBattery','relay','strike','extract','evac','chain']);
 const civicEvents=new Set(['evacuated','civilianRevive','civilianLost','chest']);
 function event(e,id){
   const born=performance.now();
   window.Stronghold?.event(e);
   if(e.type==='hurt'&&e.target===id){flash=1;shake=4}
   if(e.type==='shot'&&e.weapon!=='turret')recoil.set(e.by,born);
-  if(e.type==='hit')hits.set(e.target,born);
+  if(e.type==='hit'||e.type==='deflect')hits.set(e.target,{born,dir:e.dir||0,power:e.force||.78});
   if(e.type==='kill'){
     hits.delete(e.target);
     const drops=[];
@@ -328,7 +328,7 @@ function event(e,id){
   if(e.type==='rage'||e.type==='boss'||e.type==='strike'||e.type==='chain')shake=4;
   if(e.type==='blast'&&e.effect!=='ember'&&Math.hypot((e.x-cx)*scale+W/2-meX,(e.y-cy)*scale+H/2-meY)<170*scale)shake=3;
   if(burstEvents.has(e.type)||civicEvents.has(e.type)){
-    effects.push({...e,born});
+    effects.push({...e,born,local:e.by===id&&!e.remote});
     if(effects.length>160)effects.shift();
   }
 }
@@ -462,7 +462,7 @@ function damaged(img,x,y,age){
 function zombie(z,t){
   const fast=z.type==='fast',boss=z.type==='boss',tank=z.type==='tank',spit=z.type==='spitter';
   const stride=Math.sin(t*(fast ? .018 : .009)+z.id);
-  const d=z.r/(boss?15:10),age=t-hits.get(z.id);
+  const d=z.r/(boss?15:10),hit=hits.get(z.id),age=t-hit?.born;
   const img=hordes[z.enraged?'rage':z.type]||hordes.normal;
   c.save();c.translate(z.x,z.y);c.scale(Math.cos(z.a)<0?-d:d,d);
   const foot=boss?13:10;
@@ -480,6 +480,12 @@ function zombie(z,t){
   for(const side of [-1,1]){
     const x=side*(boss?7:4)-3,y=foot+side*stride*(fast?3:1.5);
     box(x,y-6,boss?8:6,8,ink);box(x+1,y-6,boss?5:3,5,boss?'#613044':'#32464f');
+  }
+  if(hit&&motion){
+    const impulse=(boss?1.3:tank?2.2:4.3)*hit.power*Math.exp(-age*.012)*Math.cos(age*.026);
+    const slide=Math.cos(hit.dir)*impulse*(Math.cos(z.a)<0?-1:1);
+    c.translate(slide,Math.sin(hit.dir)*impulse);
+    c.rotate(slide*.047);
   }
   c.translate(0,Math.round(stride));
   if(boss){
@@ -901,16 +907,22 @@ function effect(e,t){
     label(name,x,y-69-(motion?42*d:0),14,type==='belt'?'#ffd466':weaponColor[e.kind]||'#8ffbf6')
   }else if(type==='heal'||type==='revive'){
     c.globalAlpha=clamp(2-2*d,0,1);label(type==='heal'?'+'+e.amount:'救起',x,y-68-(motion?d*36:0),17,'#8cffbe');
-  }else if(type==='hit'||type==='kill'){
+  }else if(type==='hit'||type==='kill'||type==='deflect'){
+    const dead=type==='kill',blocked=type==='deflect',hue=blocked?'#89e5ff':dead?'#ff6a45':e.weak?'#ffc361':paper;
+    const dir=(e.dir||0)+(blocked?Math.PI:0);
     c.globalAlpha=Math.max(0,1-d*3.8);
-    if(d<.06)circle(x,y,10,'#fff2bdaa');
-    const count=type==='kill'?10:4;
-    for(let i=0;i<count;i++){
-      const a=i*2.4+e.id,dist=d*(89+i*12);box(x+Math.cos(a)*dist,y+Math.sin(a)*dist,4,4,i%2?'#f95e3f':'#fea749');
+    if(d<.06)circle(x,y-4,10,'#fff2bdaa');
+    if(motion)for(let i=0;i<(dead?13:7);i++){
+      const a=dir+Math.sin(i*8.1+e.id)*.96,dist=d*(89+i*14)*(e.force||1);
+      const u=Math.cos(a),v=Math.sin(a),drop=156*d*d-6;
+      line(x+u*dist,y+v*dist+drop,x+u*(dist+6),y+v*(dist+6)+drop,blocked||i%3===0?hue:'#b32a26',2);
     }
-    if(e.amount>=3){
-      c.globalAlpha=Math.max(0,1-d*2.7);
-      label(e.amount,x+16*(e.id%3-1),y-16-d*85,15,'#ffd77d');
+    if(e.local){
+      if(d<.17)for(const u of [-1,1])for(const v of [-1,1]){
+        line(x+5*u,y-6+5*v,x+10*u,y-6+10*v,hue,1.9);
+      }
+      c.globalAlpha=Math.max(0,1-d*2.35);
+      label(blocked?'格挡':e.amount,x+13*(e.id%3-1),y-23-(motion?d*70:0),dead?17:14,hue);
     }
   }else if(type==='chain'){
     c.globalAlpha=clamp(2-d*3.5,0,1);
@@ -1443,7 +1455,7 @@ function draw(s,id,t,input){
     if(m.target&&marked.has(m.target))continue;
     marked.add(m.target);ping(m,t,next.get(m.target),me.linkTarget!=null&&m.target===me.linkTarget);
   }
-  for(const [key,value] of hits)if(t-value>90)hits.delete(key);
+  for(const [key,value] of hits)if(t-value.born>290)hits.delete(key);
   for(const [key,value] of recoil)if(t-value>100)recoil.delete(key);
   civicLabels(c,s,me,(x,y,h=0)=>[x,y-h*.67],1/scale,t,effects);
   c.restore();
