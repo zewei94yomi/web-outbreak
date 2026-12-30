@@ -39,6 +39,7 @@ function finish(g){
 }
 function shot(mod){
   const profile=Career.fresh();
+  trade(profile,{action:'first',key:'carry'});
   if(mod)outfit(profile,mod);
   const g=squad([profile]),p=g.players[0];
   const enemy={id:314,x:p.x+55,y:p.y,type:'normal',r:10,hp:99,maxHp:99};
@@ -168,7 +169,8 @@ test('simultaneous warehouse searches yield one loose gun and a physical selecti
   g.input(0,{raid:{action:'equip',id:gun.item.id}});
   assert.equal(p.special,key);
   g.input(0,{raid:{action:'drop',id:gun.item.id}});
-  assert(!p.special);assert(g.raidDrops.some(d=>d.item.id===gun.item.id));
+  assert(!p.equipped);assert.equal(p.special,'lynx');
+  assert(g.raidDrops.some(d=>d.item.id===gun.item.id));
 });
 
 test('the same 12 slots limit field pickup, reject remote, behind-wall and forged requests',()=>{
@@ -202,6 +204,7 @@ test('the same 12 slots limit field pickup, reject remote, behind-wall and forge
 test('a spent gun remains in the bag, can be refilled, passed to a teammate and extracted with its modifications',()=>{
   const a=Career.fresh(),b=Career.fresh();
   outfit(a,'reflex');a.raid.load[0].rounds=1;
+  trade(a,{action:'first',key:'carry'});
   trade(a,{action:'load',id:'w5'});
   trade(b,{action:'unload',id:'w1'});
   const g=squad([a,b]),[p,q]=g.players;
@@ -209,10 +212,12 @@ test('a spent gun remains in the bag, can be refilled, passed to a teammate and 
   g._shoot(p,{target:null,manual:true,range:250});
   assert.equal(p.special,null);assert.equal(Raid.carried(p).rounds,0);
   const ammo=p.raid.bag.find(v=>v.key==='ammo');
-  g.input(0,{raid:{action:'use',id:ammo.id}});
+  g.input(0,{raid:{action:'use',id:ammo.id,target:p.raid.gun}});
   assert.equal(p.rounds,18);assert.equal(p.special,'lynx');
+  assert(!p.equipped);
   g.input(0,{pass:true});g.step(.025);
   assert(!p.special);assert.equal(q.special,'lynx');assert.equal(q.rounds,18);
+  assert(!q.equipped);
   assert.deepEqual(Raid.carried(q).mods,['reflex']);
   move(q,T.zones[0],44);
   finish(g);

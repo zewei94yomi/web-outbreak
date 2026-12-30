@@ -96,9 +96,22 @@ function httpHandler(urls) {
     if (!mime || file.split('/').some(p => !p || p.startsWith('.') || /[\\:\x00]/.test(p)))
       return send(404);
     if (/\.(js|css|html)$/i.test(file)) {
-      return clientBundle.has(file) ? send(200, clientBundle.get(file), mime) : send(404);
+      if(!clientBundle.has(file))return send(404);
+      if(!file.endsWith('.html')&&url.searchParams.get('v')===version)
+        res.setHeader('Cache-Control','public, max-age=31536000, immutable');
+      return send(200,clientBundle.get(file),mime);
     }
-    fs.readFile(path.join(publicDir, file), (err, data) => err ? send(404) : send(200, data, mime));
+    const asset=path.join(publicDir,file);
+    fs.stat(asset,(err,info)=>{
+      if(err||!info.isFile())return send(404);
+      const tag='W/"'+version+'-'+info.size+'-'+Math.trunc(info.mtimeMs)+'"';
+      res.setHeader('ETag',tag);
+      res.setHeader('Cache-Control',url.searchParams.get('v')===version?
+        'public, max-age=31536000, immutable':'public, no-cache');
+      if(req.headers['if-none-match']===tag)return send(304);
+      if(req.method==='HEAD'){res.setHeader('Content-Length',info.size);return send(200,'',mime)}
+      fs.readFile(asset,(error,data)=>error?send(404):send(200,data,mime));
+    });
   };
 }
 

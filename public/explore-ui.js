@@ -7,6 +7,7 @@
   const all=(sel,fn)=>document.querySelectorAll(sel).forEach(fn);
   const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   const meters=(a,b)=>Math.round(distance(a,b)/10)+' m';
+  const bearing=(a,b)=>['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(Math.atan2(b.y-a.y,b.x-a.x)*4/Math.PI)+8)%8];
   const duration=t=>String(Math.floor(Math.ceil(t)/60)).padStart(2,'0')+':'+String(Math.ceil(t)%60).padStart(2,'0');
   const risk=['','#a8cfab','#dfc67a','#ff994e','#eb6858'];
   const rank=['','低危','警戒','高危','极危'];
@@ -30,16 +31,21 @@
       '<span id="portTeams" title="港区内的小队总数">'+icon('squad')+'<b></b></span></header>'+
       '<nav><button id="portMap" type="button">'+icon('map')+'<span>自由探索</span><kbd>M</kbd></button>'+
       '<button id="portExit" type="button">'+icon('exit')+'<span>撤离点</span><kbd>N</kbd></button></nav>'+
+      '<button type="button" id="portBoard" title="导航至小队接应圈" hidden></button>'+
       '<p id="portAlert" hidden></p>';
     $('round').prepend(panel);
     $('portMap').onclick=()=>api.toggleMap();
     $('portExit').onclick=()=>inside?extract():next();
+    $('portBoard').onclick=()=>{
+      const e=state?.port.exits.find(v=>v.calling);
+      if(e)choose(evacuation(e));
+    };
     nav=document.createElement('aside');nav.id='portRoutes';nav.hidden=true;
     nav.innerHTML='<div class="routeHead"><b>撤离航线</b><span id="portCountdown"></span></div>'+
       [1,2,3,'boss','cache'].map((k,i)=>'<button type="button" data-route="'+k+'">'+icon(i<3?'exit':k)+
         '<b></b><span></span><small></small></button>').join('')+
       '<div id="portActions"><button type="button" id="portPing">小队标记</button><button type="button" id="portClear">清除导航</button></div>'+
-      '<p id="portHelp">点地图自行选路。进入撤离圈呼叫接应，离港时只有圈内生还者能带走装备。</p>';
+      '<p id="portHelp"></p>';
     $('atlas').append(nav);
     const key=document.createElement('footer');key.id='portLegend';
     key.innerHTML='<span>物资仓</span><span>首领</span><span>撤离</span><span>敌队</span><em>地图开启时战斗继续</em>';
@@ -66,9 +72,9 @@
   }
   function low(e){return e.cooldown>0}
   function exitLabel(e){
-    if(low(e))return '整备 '+Math.ceil(e.cooldown)+'s';
+    if(low(e))return (e.tracked?'被追踪 ':'整备 ')+Math.ceil(e.cooldown)+'s';
     if(e.contested)return e.crew?'争夺中':'有敌队';
-    if(e.calling)return '接应 '+Math.ceil(e.eta)+'s';
+    if(e.calling)return e.crew<e.need?'集合中':'接应 '+Math.ceil(e.eta)+'s';
     if(e.active)return '敌队呼叫';
     return '可撤离';
   }
@@ -86,7 +92,7 @@
     if(k==='cache'){
       const signal=state.port.signal;
       const boxes=state.loot.filter(v=>!v.opened);
-      const box=boxes.find(v=>v.room===signal?.room)||boxes.sort((a,b)=>b.risk-a.risk||distance(a,me)-distance(b,me))[0];
+      const box=boxes.find(v=>v.room===signal?.room)||boxes.sort((a,b)=>b.tier-a.tier||distance(a,me)-distance(b,me))[0];
       return box&&cache(box);
     }
     if(k==='boss')return boss(state.port.boss);
@@ -110,7 +116,7 @@
     mark=v;
     if(!mark)api.tip('导航已清除 · 自由探索',1400);
     else{
-      const suffix=v.kind==='loot'?' · '+rank[v.risk]+(v.alarm?' · 警报箱':''):
+      const suffix=v.kind==='loot'?' · '+rank[v.risk]+(v.sealed?' · 强开封锁近撤点 24 秒':v.alarm?' · 警报箱':''):
         v.kind==='exit'?' · '+exitLabel(v):v.kind==='boss'?' · 可选挑战':'';
       api.tip('导航至 '+v.label+'　'+meters(me,v)+suffix,2100);
     }
@@ -161,12 +167,13 @@
       b.style.setProperty('--point',q.tint);
       set(title,q.label);
       set(sub,key==='boss'?q.status==='dead'?'首领已被击杀':q.status==='active'?'交战中 · 可选择加入':'可选首领 · 靠近唤醒':
-        key==='cache'?(port.signal?'限时补给 '+Math.ceil(port.signal.left)+'s':(q.risk>=3?'高价值物资':'物资仓')+' · '+rank[q.risk]):
+        key==='cache'?(port.signal?'限时补给 '+Math.ceil(port.signal.left)+'s':(q.sealed?'封存军械箱':q.tier===3?'军用物资':'物资仓')+' · '+rank[q.risk]):
         exitLabel(q)+'　'+q.crew+'/'+q.need+' 在圈');
     });
     $('portPing').disabled=!aim||!p.hp||!!p.pingCd;
     $('portClear').disabled=!mark;
-    set($('portHelp'),aim?'当前导航 · '+aim.label+'　'+meters(p,aim)+'。可向队友发送集合点。':'点击地图选路。进入撤离圈呼叫接应，倒数结束时仅圈内生还者能带走装备。');
+    set($('portHelp'),aim?.sealed?'强开需坚守 6 秒，最近撤离点暂停 24 秒。队友站断电圈可静默开箱。':
+      aim?'当前导航 · '+aim.label+'　'+meters(p,aim)+'。可向队友发送集合点。':'点击地图选路。入圈呼叫接应，全体生还者入圈确认后守住 8 秒。离圈重置倒数。');
   }
   function update(s,p){
     if(!panel)return;
@@ -181,6 +188,7 @@
     const a=s.port,z=zone(s,p);
     inside=a.exits.find(e=>distance(e,p)<=e.r&&Terrain.clear(e,p));
     const called=a.exits.find(e=>e.calling);
+    const tracked=a.exits.find(e=>e.tracked);
     if(mark?.kind==='loot'&&s.loot.find(v=>v.room===mark.room)?.opened||mark?.kind==='boss'&&a.boss.status==='dead')mark=null;
     const point=goal(s);
     const close=s.rivals?.filter(r=>r.hp>0).length||0;
@@ -199,16 +207,28 @@
     set(btn.querySelector('span'),inside?(inside.calling||inside.contested||low(inside)?exitLabel(inside):'呼叫撤离'):
       point?.kind==='exit'?'切换撤离点':'找撤离点');
     set($('portMap').querySelector('span'),point?point.label+' '+meters(p,point):'自由探索');
+    const board=$('portBoard');
+    board.hidden=!called;
+    if(called){
+      const away=called.id!==inside?.id;
+      const missing=called.crew<called.need;
+      const waiting=s.players?.some(v=>v.connected&&v.raid?.status==='live'&&v.hp<=0)?'先救人':'待集合';
+      const stage=called.contested?'争夺中':missing?waiting:'撤离';
+      board.dataset.warning=String(away||called.contested);
+      set(board,called.name+' '+called.crew+'/'+called.need+' · '+stage+' '+called.eta+'s'+
+        (away?' '+bearing(p,called)+' '+meters(p,called):''));
+    }
     let alert='';
     const alertEl=$('portAlert');
     alertEl.dataset.level='normal';
     if(inside?.contested||close){
       alertEl.dataset.level='contact';
       alert=inside?.contested?'撤离受阻 · 清除圈内敌队':'敌队接触　× '+close;
-    }else if(called){
-      alert=called.name+'　'+called.crew+'/'+called.need+' 在圈 · '+Math.ceil(called.eta)+'s 后撤离';
-    }else if(inside&&!low(inside)){
-      alert='撤离只带走圈内队员 · '+inside.crew+'/'+inside.need+' 在圈';
+    }else if(tracked&&!called){
+      alertEl.dataset.level='contact';
+      alert=tracked.name+' · 被追踪 '+tracked.cooldown+'s，可换撤离点';
+    }else if(!called&&inside&&!low(inside)){
+      alert='全员入圈后守住 8 秒 · '+inside.crew+'/'+inside.need+' 在圈';
     }else if(s.station?.lord&&s.zombies.some(r=>r.lord&&distance(r,p)<620)){
       alert=s.station.tip||'首领已苏醒';
     }else if(a.left<=60){

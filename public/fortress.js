@@ -56,11 +56,21 @@
   const live=p=>p.connected&&p.hp>0;
   const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   const snap=(s,x,y)=>({x:Math.round(x/CELL)*CELL,y:Math.round(y/CELL)*CELL});
-  const allowed=new Set([...Object.keys(specs),'upgrade','repair','scrap','reload','specA','specB',
+  const allowed=new Set([...Object.keys(specs),'upgrade','repair','scrap','reload','specA','specB','service','supply','decline',
     ...Object.keys(tech).map(id=>'research:'+id)]);
   const valid=cmd=>!!(cmd&&allowed.has(cmd.op)&&Number.isFinite(cmd.x)&&Number.isFinite(cmd.y));
   const stock=(b)=>specs[b.type].cost.slice(0,b.level).reduce((a,v)=>a+v,0)+(specs[b.type].branches[b.spec]?.cost||0);
 
+  // A dispatch is a single paid visit, not a passive buff. Preview and
+  // simulation use the same priority and reconsider stock on receipt.
+  function workload(c){
+    const weak=b=>b.hp/b.maxHp-(b.type==='core' ? .18:0)-(b.acid ? .12:0);
+    const damaged=c.buildings.filter(b=>b.hp<b.maxHp||(b.acid&&known(c,'tools')))
+      .sort((a,b)=>weak(a)-weak(b)||a.id-b.id);
+    const empty=c.buildings.filter(b=>b.type==='tower'&&b.ammo<=b.capacity/2)
+      .sort((a,b)=>a.ammo/a.capacity-b.ammo/b.capacity||a.id-b.id);
+    return {damaged,empty,worst:damaged[0]||empty[0]};
+  }
   function check(s,p,cmd){
     const camp=s.camp,op=cmd?.op;
     const {x,y}=snap(s,cmd?.x,cmd?.y);
@@ -72,6 +82,27 @@
     const plan=Object.hasOwn(specs,op);
     if(op==='core'&&core)return fail('小队已建立据点');
     if(!core&&op!=='core')return fail('先选择空地放置核心');
+    if(op==='decline'){
+      if(!camp.job||camp.job.status!=='open'||camp.phase==='night')return fail('委托已结束');
+      out.ok=true;return out;
+    }
+    if(op==='service'||op==='supply'){
+      if(!camp.endless)return fail('仅无尽围城开放调度');
+      const work=workload(camp),repair=op==='service';
+      const targets=repair?work.damaged:work.empty;
+      out.visits=[];
+      for(const v of targets){
+        const price=v.spec?(repair?2:3):1;
+        if(out.cost+price>camp.materials)continue;
+        out.cost+=price;out.visits.push(v);
+        if(out.visits.length===3)break;
+      }
+      if(!targets.length)return fail(repair?'无需维修':'塔弹超过半仓');
+      if(!out.visits.length)return fail('建材不足');
+      if(dist(core,p)>REACH||!T.clear(p,core))return fail('靠近核心调度');
+      if((camp.serviceLeft??(camp.serviceAt-s.t))>0)return fail('调度中');
+      out.ok=true;return out;
+    }
     if(op.startsWith('research:')){
       if(!camp.endless)return fail('仅无尽围城开放研究');
       const id=op.slice(9),node=tech[id];
@@ -125,6 +156,11 @@
     b.hp=b.maxHp=spec.hp[b.level-1];
     if(spec.ammo)b.ammo=b.capacity=Math.ceil(spec.ammo[b.level-1]*(known(c,'belt')?1.3:1));
   }
+  function repair(c,b,p){
+    const hp=Math.ceil(b.maxHp*(b.type==='core' ? .2 : .4)*(known(c,'tools')?1.5:1));
+    if(known(c,'tools'))b.acid=0;
+    b.hp=Math.min(b.maxHp,b.hp+hp);c.repairs++;p.repairs++;
+  }
   function build(g,p,cmd){
     const c=g.camp;
     if(!c||!valid(cmd)||g.t<(p.buildAt||0))return;
@@ -154,7 +190,17 @@
       g._event('research',c.core,p.id).kind=id;
       return;
     }
+    if(op==='decline'){c.job.status='declined';return}
     c.materials-=cost;
+    if(checkResult.visits){
+      for(const site of checkResult.visits){
+        if(op==='service')repair(c,site,p);
+        else site.ammo=site.capacity;
+      }
+      c.serviceAt=g.t+10;
+      Object.assign(g._event('service',c.core,p.id),{count:checkResult.visits.length,cost,action:op});
+      return;
+    }
     if(!b){
       b={id:++g.serial,type:op,level:1,by:p.id,x,y,a:0};
       if(c.endless)b.spec=null;
@@ -173,9 +219,7 @@
     }else if(op==='reload'){
       b.ammo=b.capacity;
     }else if(op==='repair'){
-      const hp=Math.ceil(b.maxHp*(b.type==='core' ? .2 : .4)*(known(c,'tools')?1.5:1));
-      if(known(c,'tools'))b.acid=0;
-      b.hp=Math.min(b.maxHp,b.hp+hp);c.repairs++;p.repairs++;
+      repair(c,b,p);
     }else{
       c.buildings.splice(c.buildings.indexOf(b),1);
     }
@@ -283,6 +327,7 @@
     if(!b||b.hp<=0||g._shield(b))return;
     const core=g.camp.core;
     if(core?.shield>0&&dist(core,b)<=170)return;
+    if(g.camp.endless&&g.camp.phase==='night'&&amount>0)g.camp.hitLastNight=true;
     b.hp=Math.max(0,b.hp-amount);
     if(!b.hp){
       const c=g.camp;
@@ -337,7 +382,7 @@
   // No gaps between adjacent cells. A wall in the path is attacked instead of
   // letting the mob redirect magically to the owner on the other side.
   function collide(g,z){
-    if(g.camp.phase!=='night'||!g.camp.core||dist(g.camp.core,z)>485)return;
+    if(!g.camp.core||dist(g.camp.core,z)>485)return;
     let blocker=null;
     for(const b of g.camp.buildings){
       const dx=z.x-b.x,dy=z.y-b.y,n=blockRadius(z,b);
@@ -351,7 +396,10 @@
     if(!blocker||z.air||z.kneel||z.stunUntil>g.t||z.wind||z.push||g.t<(z.biteAt||0))return;
     const boss=z.type==='boss',tank=z.type==='tank';
     z.a=Math.atan2(blocker.y-z.y,blocker.x-z.x);
-    const amount=boss?49:tank?25:z.type==='fast'?8:12;
+    // Stragglers can break through by day, but are less destructive
+    // than the organized wave. Collision is independent of the clock.
+    const bite=boss?49:tank?25:z.type==='fast'?8:12;
+    const amount=g.camp.phase==='night'?bite:Math.ceil(bite*.5);
     damage(g,blocker,z.crawl?Math.ceil(amount*.52):amount,z.id);
     if(blocker.type==='wall'&&blocker.spec==='specA'){
       const owner=g.players.find(p=>p.id===blocker.by&&live(p))||g.players.find(live);
@@ -496,6 +544,7 @@
   function sunset(g){
     const c=g.camp;
     if(!c.core){g.failure='noBase';return}
+    c.hitLastNight=false;c.brokenAtDusk=c.broken;c.lastWatch=null;
     c.phase='night';c.left=c.duration=nightLength(g);c.startKills=g.kills;
     c.group=0;c.nextRaid=0;
     g.stepIndex=1;g.spawnDelay=1;
@@ -524,7 +573,8 @@
     });
     return {
       ...(c.endless?{endless:true,capacity:c.capacity,tech:[...c.tech],data:c.data,evolution:c.evolution,
-        bossNight:c.bossNight,samples:c.samples}:{}),
+        bossNight:c.bossNight,samples:c.samples,serviceLeft:Math.max(0,Math.ceil((c.serviceAt||0)-g.t)),
+        ...(c.job?{job:{...c.job}}:{})}:{}),
       phase:c.phase,overtime:!!c.overtime,left:Math.ceil(c.left),duration:c.duration,materials:c.materials,
       core:buildings.find(b=>b.type==='core')||null,buildings,
       caches:c.caches.map(b=>({...b})),fronts:c.fronts.map(f=>({...f})),
@@ -664,7 +714,7 @@
       s.tip='消灭暴君，守住最后的防线';
     }
   }
-  const api={specs,tech,evolutionNights,storage,CELL,REACH,RADIUS,MAX,snap,check,build,valid,begin,rewards,snapshot,
+  const api={specs,tech,workload,evolutionNights,storage,CELL,REACH,RADIUS,MAX,snap,check,build,valid,begin,rewards,snapshot,
     salvage,blast,collide,trace,tick,target,damage};
   if(common)module.exports=api;
   else globalThis.Fortress=api;

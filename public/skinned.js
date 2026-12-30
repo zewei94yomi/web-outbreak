@@ -26,7 +26,7 @@
       for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
       data=bytes.buffer;
     }else{
-      const response=await fetch('models/'+name+'.glb');
+      const response=await fetch('models/'+name+'.glb?v=14.0.0',{priority:['assault','walker'].includes(name)?'high':'low'});
       if(!response.ok)throw Error(response.status);
       data=await response.arrayBuffer();
     }

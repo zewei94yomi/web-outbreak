@@ -12,7 +12,7 @@ const models = Object.fromEntries(['assault', 'guard', 'medic', 'engineer', 'wal
 const css = read('style.css')
   .replace("url('ui/skills.webp')", () => 'url("' + webp('ui/skills.webp') + '")');
 const threeLicense = fs.readFileSync(path.join(__dirname,'vendor','THREE-LICENSE.txt'),'utf8');
-const html = read('index.html')
+const html = read('index.html').replace(/\?v=\d+\.\d+\.\d+(?=")/g,'')
   .replace('href="favicon.ico"', () => 'href="data:image/x-icon;base64,' + read('favicon.ico','base64') + '"')
   .replace(/href="(ui\/favicon-\d+\.png)"/g, (_,file) => 'href="data:image/png;base64,' + read(file,'base64') + '"')
   .replace('src="ui/quay.png"', () => 'src="' + png('ui/quay.png') + '"')

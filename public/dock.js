@@ -76,13 +76,14 @@
     $('squadLoad').hidden=!staged||!mission;
     const {load,cash}=crew;
     const gun=load.find(v=>Raid.items[v.key]?.type==='gun');
-    const name=gun?Raid.items[gun.key].name:'轻装 · 职业武器';
+    const first=gun?.rounds&&crew.first!=='class'?Raid.items[gun.key].name:Game.ROLES[opts.role]?.weapon||'职业枪';
+    const name='首发 '+first;
     const stats=Raid.used(load)+' / '+Raid.capacity+' 格';
     set($('squadLoad'),name+'　·　'+stats+'　整备 ›');
     $('pocketLoad').hidden=staged||!mission;
     set($('pocketLoad').querySelector('span'),'整备　'+name+'　'+stats);
     set($('wallet'),'₳ '+cash.toLocaleString());
-    set($('carryGun'),name);set($('carryInfo'),stats+'　/　'+(gun?gun.mods.length+' 件配件':'配置背包'));
+    set($('carryGun'),name);set($('carryInfo'),stats+'　/　'+(gun?Raid.items[gun.key].name:'配置背包'));
     RaidModel.icon($('carryIcon'),gun||'ammo');
     const boss=(mode==='survival'||mission)&&Bosses.specs[sector];
     const tile=$('dossier'),pic=tile.querySelector('i');
@@ -127,7 +128,7 @@
       s.port?(s.port.wonBoss?'已带回物资，首领击杀已记录。':'背包已入库，未获得首领击杀。'):s.early?'南岸快艇已离港，未计入区域通关。':'接应机已离开港区，背包已送回仓库。':
       s.phase==='won'?'队友成功撤离，你的背包未入库。':'随身物品留在港区，仓库和永久装备保留。'));
     $('results').classList.toggle('won',ok);
-    el.replaceChildren(node('b',ok?'入库 '+r.bag.length+' 件　／　估价 ₳ '+r.value.toLocaleString():'遗失 '+r.lost+' 件随身物品'));
+    el.replaceChildren(node('b',ok?'入库 '+r.bag.length+' 件 · 估价 '+r.value.toLocaleString()+' 港币（出售后到账）':'遗失 '+r.lost+' 件随身物品'));
     if(ok&&r.bag.length)el.append(node('p',r.bag.map(v=>Raid.items[v.key].name).join('　·　')));
     set($('retry'),s.players.length>1?'返回小队整备':'返回大厅整备');
   }

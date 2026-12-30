@@ -1,7 +1,7 @@
 {
   "name": "outbreak-lan",
   "private": true,
-  "version": "13.0.0",
+  "version": "14.0.0",
   "description": "Dock 07 — Three.js co-op survival and shared extraction for up to four squads of four",
   "engines": { "node": ">=18" },
   "scripts": {

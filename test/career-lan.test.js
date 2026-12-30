@@ -158,6 +158,12 @@ test('claiming a different endless survivor transfers the field kit but pays the
   a.send('claim',{id:two.id});
   assert.equal((await a.get('claimed')).id,two.id);
   b.send('join',{name:'甲'});
+  const preview=await b.get('roster');
+  assert(preview.slots.some(s=>s.id===one.id));
+  b.send('substitute',{id:one.id});
+  const request=await a.get('review');
+  assert.equal(request.slot.id,one.id);
+  a.send('review',{request:request.request,allow:true});
   assert.equal((await b.get('joined')).id,one.id);
   b.send('ready',{ready:true});
   await a.get('lobby',m=>m.restoring&&m.players.some(x=>x.ready));

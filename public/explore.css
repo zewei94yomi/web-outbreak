@@ -19,6 +19,9 @@
 #portHud kbd{height:auto;font:600 11px var(--mono);padding:1px 4px;border:1px solid #f3ecda55;background:none;color:inherit}
 #portAlert{width:fit-content;max-width:100%;margin:4px auto 0;background:#121612e6;color:#ffd38f;padding:4px 12px;white-space:normal;font-size:13px;font-weight:600;line-height:1.3}
 #portAlert[data-level=contact]{background:#732c1bfa;color:#ffe8d3}
+#play #hud #portHud #portBoard{width:100%;height:auto;min-height:26px;line-height:1.35;margin-top:3px;padding:4px;background:#102a20f2;color:#adf5cf;border-left:3px solid currentColor;white-space:normal;font-variant-numeric:tabular-nums}
+#play #hud #portHud #portBoard[data-warning=true]{color:#ffb7a6;background:#39180ff5}
+#play #hud #portHud #portBoard[hidden]{display:none}
 /* Use the real map aspect ratio. The chart button is also the hit surface. */
 #play.roaming #atlas{
  --rail:clamp(226px,22vw,290px);--line:#ebe9d21f;

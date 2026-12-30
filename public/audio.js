@@ -32,10 +32,24 @@
   };
   const harbor=[30.40,30];
   function load(name){
-    const url=window.SFX_DATA?.[name] || (location.protocol==='file:' ? null : 'sfx/'+name);
+    const url=window.SFX_DATA?.[name] || (location.protocol==='file:' ? null : 'sfx/'+name+'?v=14.0.0');
     return url && fetch(url).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
   }
-  let fieldBytes=load('field.wav'),dispatchBytes=load('dispatch.wav'),radioBytes=load('radio.wav');
+  // Avoid a full dialogue download in modes with no scripted scenes.
+  // A failed load can be retried without flooding a flaky LAN connection.
+  const pending=new Map();
+  function soundBank(name,ready){
+    if(!ctx||muted||pending.has(name))return;
+    const bytes=load(name+'.wav');
+    if(!bytes)return;
+    pending.set(name,true);
+    const retry=()=>setTimeout(()=>pending.delete(name),15000);
+    bytes.then(data=>{
+      if(!data)return retry();
+      if(muted||(!radioOn&&name!=='field')){pending.delete(name);return}
+      return ctx.decodeAudioData(data,ready,retry);
+    }).catch(retry);
+  }
   let drama,onAir;
   const dialogue=[];
   let ctx,bank,dispatch,noise,main,world,mixer,muted=false,prior=null;
@@ -78,19 +92,13 @@
     noise=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.48),ctx.sampleRate);
     const channel=noise.getChannelData(0);
     for (let i=0;i<channel.length;i++) channel[i]=(Math.random()*2-1)*.6;
-    function decode(bytes,ready){
-      if(bytes)bytes.then(data=>data&&ctx.decodeAudioData(data,ready,()=>{})).catch(()=>{});
-    }
-    decode(fieldBytes,b=>{bank=b});
-    decode(dispatchBytes,b=>{dispatch=b});
-    decode(radioBytes,b=>{drama=b});
-    fieldBytes=dispatchBytes=radioBytes=null;
   }
 
   function unlock() {
     if (muted) return;
     try {
       if (!ctx) setup();
+      if(!bank)soundBank('field',b=>{bank=b});
       if (ctx && ctx.state!=='running') ctx.resume().catch(()=>{});
     } catch { /* A device without an audio output can still play. */ }
   }
@@ -235,12 +243,15 @@
   }
   function replay(id){
     if(!radioOn||muted)return '请在菜单中开启音效和战术语音';
+    if(!drama)soundBank('radio',b=>{drama=b});
     if(!enabled()||!drama||!RadioBank[id])return '电台尚未就绪，请稍后再试';
     clearRadio();
     speak(drama,RadioBank[id],id);
   }
   function comms(s){
     if(!radioOn)return;
+    if(!dispatch&&s.phase==='playing')soundBank('dispatch',b=>{dispatch=b});
+    if(!drama&&(s.station?.story?.cues||dialogue.length))soundBank('radio',b=>{drama=b});
     const st=s.station,old=prior?.station,now=ctx.currentTime;
     const outcome=prior&&s.reports?.find(r=>r.cue&&r.id>(prior.reports?.at(-1)?.id||0));
     if(s.phase==='break'){

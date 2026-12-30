@@ -16,7 +16,12 @@ test('every warehouse has a level, reachable cache and an unobstructed entrance'
     assert.equal(Terrain.roomAt(cache.x, cache.y), room);
     assert.equal(Terrain.height(cache.x, cache.y), floor);
     assert.equal(Terrain.height(door.x, door.y), floor);
-    assert.ok(Terrain.clear(outside, cache, 18), room.name);
+    if(door.x===x)assert.ok(Terrain.clear(outside, cache, 18), room.name);
+    else{
+      assert.equal(Terrain.clear(outside, cache, 18),false,room.name);
+      assert.ok(Terrain.clear(outside,{x:door.x,y},18));
+      assert.ok(Terrain.clear({x:door.x,y},cache,18));
+    }
     assert.ok(Terrain.walkable(door.x, door.y, 39), room.name);
   }
 });
@@ -28,13 +33,27 @@ test('warehouse sides, rear wall, and joints stop bullets and movement', () => {
     assert.equal(Terrain.clear(back, cache), false);
     assert.equal(Terrain.clear(back, cache, 18), false);
     for (const sign of [-1, 1]) {
-      assert.equal(Terrain.clear(cache, { x: x + sign * w, y }), false);
+      assert.equal(Terrain.clear(cache, { x: x + sign * w, y }), !!room.west&&sign<0);
       // A ray following the shelving must still hit the intersecting back wall.
       const seam = x + sign * (w / 2 - side);
       assert.equal(Terrain.clear({ x: seam, y: back.y }, { x: seam, y }), false);
       const fit = Terrain.fit({ x: seam, y: y - h / 2 + room.wall }, 18);
       assert.ok(Terrain.walkable(fit.x, fit.y));
       assert.equal(Terrain.roomAt(fit.x, fit.y), room);
+    }
+  }
+});
+test('the clinic has a walkable west entrance and a solid ward divider, and every exterior panel is usable',()=>{
+  const ward=Terrain.rooms[2],left={x:ward.west.x-80,y:ward.y};
+  assert(Terrain.clear(left,{x:ward.x-64,y:ward.y},39));
+  assert(!Terrain.clear({x:ward.x-60,y:ward.y-45},{x:ward.x+60,y:ward.y-45}));
+  for(const room of Terrain.rooms){
+    for(const p of [room.panel,...Object.values(room.ladder||{})])assert(Terrain.walkable(p.x,p.y,18),room.name);
+    for(let i=-room.w/2;i<=room.w/2;i+=10)for(let j=-room.h/2;j<=room.h/2;j+=10){
+      for(const r of [18,39]){
+        const p=Terrain.fit({x:room.x+i,y:room.y+j},r);
+        assert(Terrain.walkable(p.x,p.y,r),room.name);
+      }
     }
   }
 });

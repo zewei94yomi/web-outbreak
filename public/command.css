@@ -539,3 +539,10 @@ button.primary:after{display:none}
 }
 #play #powers button.sustained span{color:var(--tint)}
 #play #powers button.sustained b{color:white}
+
+/* Reconnect and relief requests stay actionable during an endless siege. */
+#seats .dismissSeat,#reviewSeat button{min-width:auto;height:auto;padding:5px 9px;border:1px solid #b2946e9c;background:#251e17;color:#f6d9a4;letter-spacing:0;font-size:13px}
+#reviewSeat{position:fixed;z-index:120;left:50%;transform:translateX(-50%);top:max(8px,env(safe-area-inset-top));max-width:94vw;width:max-content;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:8px 10px;color:#fff5dd;background:#111618f5;box-shadow:0 6px 24px #0008;border-top:2px solid var(--green);font-size:14px}
+#reviewSeat span{overflow-wrap:anywhere}
+#reviewSeat button:last-child{color:#beffe1;border-color:#68c29a;background:#10332b}
+@media(max-height:480px){#seats .dismissSeat{font-size:11px;padding:3px 5px}}

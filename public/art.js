@@ -329,7 +329,7 @@ function findZone(x,y,s,id,projectPart){
   return choice;
 }
 function aimedPart(input,p,z){
-  if(p.mounted||p.weapon==='frag'||z.hostile||z.vessel||
+  if(p.mounted||p.weapon==='frag'||z.hostile||z.vessel||p.settling&&input.zone==='head'||
     input.zoneTarget!=null&&input.zoneTarget!==z.id)return 'body';
   return input.zone||'body';
 }
@@ -732,6 +732,9 @@ function name(p,self,crew){
   if(self){
     box(x-6,y-44,12,3,col);box(x-4,y-41,8,3,col);box(x-2,y-38,4,3,col);
   }else{
+    if(p.hp===p.maxHp&&crew.some(q=>q!==p&&q.connected&&Math.hypot(p.x-q.x,p.y-q.y)<106)){
+      box(x-14+p.slot*8,y-54,7,7,ink);box(x-13+p.slot*8,y-53,5,5,col);return;
+    }
     const chars=Array.from(p.name),size=Math.max(14,11/scale);
     const text=chars.length>7?chars.slice(0,4).join('')+'…'+chars.slice(-2).join(''):p.name;
     const span=Math.min(7,chars.length)*size*.5+19;
@@ -910,8 +913,13 @@ function medicRange(me,crew){
   if(!targets.length)return;
   c.setLineDash([8,10]);ring(me.x,me.y,175,'#87ffae9c',1.8);c.setLineDash([]);
   for(const p of targets){
-    if(!p.hp||Math.hypot(p.x-me.x,p.y-me.y)>175)continue;
-    plus(p.x,p.y+25,8,ink);plus(p.x,p.y+25,6,'#8dffb8');
+    const status=Game.pulse(me,p);
+    if(!status)continue;
+    if(status==='blocked')label('遮挡',p.x,p.y+42,14,'#ff9867');
+    else {
+      ring(p.x,p.y,23,'#8dffb8',2);
+      plus(p.x,p.y+34,9,ink);plus(p.x,p.y+34,7,'#8dffb8');
+    }
   }
 }
 function hazard(h,me){
@@ -1351,14 +1359,27 @@ function tacticsLayer(c,s,t,project,px=1,me,webgl=false){
     }
   }
   if(me&&window.Terrain)for(const box of s.loot||[]){
-    if(box.opened&&!box.weapon)continue;
     const room=Terrain.rooms.find(r=>r.id===box.room);
     if(!room||Math.hypot(me.x-room.x,me.y-room.y)>=410)continue;
     const indoor=Terrain.roomAt(me.x,me.y)===room;
+    if(s.port&&room.ladder){
+      const pad=indoor?room.ladder.inside:room.ladder.outside;
+      const col=indoor||s.port.ladder?'#91e4da':'#ccd6d6';
+      ringAt(pad.x,pad.y,pad.r,col,1.5,col+'16');
+      tag(indoor?'外梯 · 翻出':s.port.ladder?'攀入 · '+s.port.ladder+'s':'外梯 · 仓内放下',pad.x,pad.y,12,col);
+    }
+    if(box.opened&&!box.weapon)continue;
+    const quiet=s.port&&PortRaid.switchHeld(s,me,box);
+    if(s.port&&box.alarm){
+      const pad=room.panel,col=quiet?'#a7ffce':'#ffd289';
+      ringAt(pad.x,pad.y,pad.r,col,1.8,col+'1a');
+      tag(box.unpowered?'已断电 '+box.unpowered+'s':quiet?'断电中':room.id===5?'断电闸':'断电圈 · 留人',pad.x,pad.y,8,col);
+    }
     if(!indoor&&st?.phase==='contact'&&st.civilians&&Terrain.roomAt(st.x,st.y)===room)continue;
-    const anchor=indoor?box:room.door;
+    const anchor=indoor?box:room.west&&me.x<room.west.x?room.west:room.door;
     const stock=({med:'医疗箱',ammo:'弹药箱',scrap:'零件箱'})[box.stock];
-    const sign=s.mode==='raid'?(box.alarm?'警报箱 · 高价值':'搜刮物资'):box.alarm?'警报箱 · 满甲 + 双急救包':box.weapon?'换枪':stock||'物资箱';
+    const sign=s.port?(box.sealed?(quiet?'静默开箱':'军械箱 · 强开封近撤点'):
+      box.alarm&&!quiet?'警报箱':stock||'搜刮物资'):s.mode==='raid'?(box.alarm?'警报箱 · 高价值':'搜刮物资'):box.alarm?'警报箱 · 满甲 + 双急救包':box.weapon?'换枪':stock||'物资箱';
     const color=box.alarm?'#ff8068':box.weapon?'#91e8ff':box.stock==='med'?'#88f7b7':box.stock==='scrap'?'#cda1ff':'#ffd27a';
     tag((indoor?'':'▾  '+room.name+' · ')+sign,anchor.x,anchor.y,indoor?48:16,color)
   }

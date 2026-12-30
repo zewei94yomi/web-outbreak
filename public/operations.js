@@ -55,6 +55,12 @@
     if(!p.ammo && !p.reload && p.reserve) p.reload=p.reloadMax;
   }
   function salvage(g,p,box) {
+    // In the free port the host issues consumables once as physical drops.
+    // Only salvaged scrap belongs in the shared team pool.
+    if(g.port){
+      if(box.stock==='scrap')g.parts=clamp(g.parts+1,12);
+      return;
+    }
     if(g.camp)Fortress.salvage(g,p,box);
     const medical=box.stock==='med', ammo=box.stock==='ammo';
     const parts=box.stock==='scrap'?3:1;
@@ -200,6 +206,15 @@
         aux:{...pos(end),r:96,progress:0,done:false,label:'终点'}});
       g.faultAt=g.mode==='convoy' ? 0.36+g.random()*.27:Infinity;
       g.fault=pick(g,['jam','line']);
+      if(g.mode==='convoy'&&[2,4].includes(g.wave)){
+        // A scout can open the express lane before the convoy reaches
+        // the junction. Solo drivers can leave the truck parked to do it.
+        g.faultAt=Infinity;
+        s.junction='open';s.destination=s.aux;
+        s.aux={x:start.x+(end.x-start.x)*.50,y:start.y+(end.y-start.y)*.50,
+          r:66,progress:0,crew:0,label:'近路断电闸'};
+        s.tip='前出断电抄近路，或随车走补给线';
+      }
     }else if(s.kind==='relay'||s.kind==='battery'){
       const relay=s.kind==='relay',dest=chooseZone(g,site,770,1650);
       Object.assign(s,{label:relay?'A 塔':'电池',r:relay?96:60,split:g.crew>1,
@@ -464,7 +479,39 @@
       for(const z of g.zombies)z.line=false;
     }
   }
+  function junction(g,s,dt){
+    const box=s.aux;
+    box.crew=g.players.filter(p=>alive(p)&&near(p,box)).length;
+    if(box.crew)box.progress=Math.min(1,box.progress+dt/1.35);
+    if(box.progress<1&&s.progress<.28)return;
+    const express=box.progress>=1;
+    s.junction=express?'express':'depot';
+    s.aux=s.destination;delete s.destination;
+    if(express){
+      s.duration*=.84;
+    }else{
+      // Bypass the locked lane on the open shoulder. Check the swept
+      // route against the map rather than sending the truck indoors.
+      const horizontal=g.origin.y===s.aux.y;
+      for(const offset of [110,-110,72,-72]){
+        s.shoulder=horizontal?{x:0,y:offset}:{x:offset,y:0};
+        if(Array.from({length:49},(_,i)=>roadPoint(g,s,.28+i*.01)).every(q=>T.walkable(q.x,q.y,26)))break;
+        delete s.shoulder;
+      }
+      s.duration*=1.08;
+      for(const p of g.players.filter(alive))p.reserve=Math.min(p.capacity,p.reserve+p.mag);
+      g.parts=clamp(g.parts+2,12);
+    }
+    Object.assign(g._event('sideMission',s),{ok:true,name:express?'闸门断电':'经停补给线',
+      result:express?'近路畅通，车队加速':'全队补一匣，零件 +2，受携带上限限制'});
+  }
+  function roadPoint(g,s,t){
+    const turn=s.shoulder&&t>.28&&t<.76?Math.sin(Math.PI*(t-.28)/.48):0;
+    return {x:g.origin.x+(s.aux.x-g.origin.x)*t+(s.shoulder?.x||0)*turn,
+      y:g.origin.y+(s.aux.y-g.origin.y)*t+(s.shoulder?.y||0)*turn};
+  }
   function escort(g,s,dt,crew) {
+    if(s.junction==='open')junction(g,s,dt);
     if(s.progress>=g.faultAt){
       g.faultAt=Infinity;
       const horizontal=g.origin.y===s.aux.y;
@@ -489,10 +536,12 @@
     }
     const slowed=g.zombies.some(z=>dist(z,s)<70);
     s.tip=!crew.length?'回到车队周围，继续护送':slowed?'清除车身旁的感染者':'保持在移动圈内，提防前后夹击';
+    if(s.junction==='open')s.tip=s.aux.crew?'正在断电 · '+Math.floor(s.aux.progress*100)+'%':
+      '进度 28% 前断电抄近路，随车可补给';
     if(!crew.length)return;
     s.progress=s.nodeProgress=clamp(s.progress+dt*(slowed ? 0.53:1)/s.duration,1);
-    s.x=g.origin.x+(s.aux.x-g.origin.x)*s.progress;
-    s.y=g.origin.y+(s.aux.y-g.origin.y)*s.progress;
+    const point=s.junction==='open'?{aux:s.destination}:s;
+    Object.assign(s,roadPoint(g,point,s.progress));
   }
   // At half health the boss tunnels between two breaches. Its hit points,
   // kill credit and identity follow it underground. No invulnerable target

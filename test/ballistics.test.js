@@ -255,7 +255,7 @@ test('two LAN squads see one leg collapse clock, a crawling follow-up and no PvP
     const socket=new WebSocket(local.replace('http:','ws:')+'/ws',{origin:local});
     const inbox=[];
     socket.on('message',raw=>inbox.push(JSON.parse(raw)));
-    const send=(type,fields={})=>socket.send(JSON.stringify({type,mission:12,mapWidth:T.W,...fields}));
+    const send=(type,fields={})=>socket.send(JSON.stringify({type,mission:14,mapWidth:T.W,...fields}));
     async function read(type,check=()=>true){
       const until=Date.now()+5000;
       while(Date.now()<until){
@@ -270,6 +270,8 @@ test('two LAN squads see one leg collapse clock, a crawling follow-up and no PvP
     }
     await read('lobby');
     send('career');await read('career');
+    send('career',{action:'trade',cmd:{action:'first',key:'carry'}});
+    assert.equal((await read('career')).profile.raid.first,'carry');
     send('join',{mode:'raid',sortie:1,create,wait:false});
     const {id}=await read('joined');
     const g=[...room.clients].find(ws=>ws.seat?.id===id).seat.team.game;
@@ -307,6 +309,8 @@ test('two LAN squads see one leg collapse clock, a crawling follow-up and no PvP
   near(standing.t-x.t,x.zombies[0].kneel,.05);
   assert.equal(peer.zombies[0].crawl,true);
   assert.equal(standing.players[0].rounds,35);
+  b.input({...legs,zone:'head'});
+  await b.state(s=>s.t>peer.t+.35&&s.players[0].aimTarget===z.id);
   b.input({...legs,zone:'head',fire:true});
   const done=s=>s.events.some(e=>e.target===z.id&&e.type==='kill');
   const [witness,kill]=await Promise.all([a.state(done),b.state(done)]);

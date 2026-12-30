@@ -547,3 +547,25 @@ test('squad radio orders survive a live join and both browsers get the same dura
   assert.deepEqual(first.state.reports,second.state.reports);
   assert.deepEqual(first.state.reports.map(r=>r.ok),[true,false]);
 });
+
+test('versioned assets stay reusable, bootstrap and private LAN data are never cached', async t => {
+  const {local}=await setup(t);
+  const {version}=require('../package.json');
+  const get=(file,opts)=>fetch(local+'/'+file,opts);
+  const entry=await get('');
+  assert.equal(entry.headers.get('cache-control'),'no-store');
+  const html=await entry.text();
+  const names=Array.from(html.matchAll(/(?:src|href)="([^"]+\.(?:css|js)(?:\?[^"]+)?)"/g),m=>m[1]);
+  assert(names.length>20&&names.every(url=>url.endsWith('?v='+version)));
+  for(const file of ['models/walker.glb','sfx/field.wav','client.js','style.css']){
+    const asset=await get(file+'?v='+version,{method:'HEAD'});
+    assert.equal(asset.status,200);
+    assert.match(asset.headers.get('cache-control'),/immutable/);
+  }
+  assert.equal((await get('lan.json')).headers.get('cache-control'),'no-store');
+  const tile=await get('ui/skills.webp',{method:'HEAD'});
+  assert.equal(tile.status,200);
+  const etag=tile.headers.get('etag');
+  assert(etag);
+  assert.equal((await get('ui/skills.webp',{headers:{'If-None-Match':etag}})).status,304);
+});

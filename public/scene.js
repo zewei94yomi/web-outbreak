@@ -276,6 +276,15 @@ function overlayWorld(s,me,t,input){
   if(me.role==='medic'&&me.hp&&!me.skillCd&&s.players.concat(st?.civilians||[]).some(q=>
     q!==me&&q.raid?.status!=='dead'&&(!q.status||q.status==='following'||q.status==='down')&&q.hp<q.maxHp&&Math.hypot(q.x-me.x,q.y-me.y)<260)){
     c.setLineDash([8,5]);circle(me.x,me.y,175,'#81ffbcc1',1.5);c.setLineDash([])
+    for(const q of s.players.concat(st?.civilians||[])){
+      if(q===me)continue;
+      const status=Game.pulse(me,q);
+      if(!status)continue;
+      const [x,y]=project(q.x,q.y);
+      const color=status==='aid'?'#81ffbc':'#ff9867';
+      circle(q.x,q.y,27,color,2);
+      label(status==='aid'?'✚ 可急救':'遮挡',x,y+37,color,12);
+    }
   }
   for(const p of s.players){
     if(!p.connected)continue;
@@ -285,15 +294,24 @@ function overlayWorld(s,me,t,input){
     const [x,b]=project(p.x,p.y),y=project(p.x,p.y,65)[1],scale=magnification(p.x,p.y);
     if(!p.hp){
       circle(p.x,p.y,68,'#55ffa528',1,1,true);circle(p.x,p.y,68,'#75ffab',2);
-      label(self?'等待救援':p.name+' · 救援',x,y-4,'#75ffab',13);bar(x,b+18,p.revive,'#75ffab',52);
+      const overlap=s.players.filter(q=>q.connected&&!q.hp&&q.slot<p.slot&&Math.hypot(q.x-p.x,q.y-p.y)<130).length;
+      label(self?'等待救援':p.name+' · 救援',x,y-32-overlap*17,'#75ffab',13);bar(x,b+18,p.revive,'#75ffab',52);
       continue
     }
-    circle(p.x,p.y,21,col+'cd',self?2:1.2);
+    const stacked=!self&&s.players.some(q=>q!==p&&q.connected&&Math.hypot(p.x-q.x,p.y-q.y)<106);
+    if(stacked&&p.hp===p.maxHp&&st?.carrier!==p.id){
+      // Hold a slot in the cluster instead of painting four nameplates.
+      c.fillStyle='#081c22';c.fillRect(x+p.slot*8-14,y-20,8,8);
+      c.fillStyle=col;c.fillRect(x+p.slot*8-13,y-19,6,6);
+      continue;
+    }
+    circle(p.x,p.y,self?24:21,col+'cd',self?2.5:1.2);
     if(p.inv>0)circle(p.x,p.y,29+Math.sin(time*6)*2,col+'89',1.5);
     if(self){
       c.beginPath();c.moveTo(x-6,y-10);c.lineTo(x+6,y-10);c.lineTo(x,y-3);c.fillStyle=col;c.fill()
     }else{
-      label(Array.from(p.name).slice(0,8).join(''),x,y-11,col,12);bar(x,y-6,p.hp/p.maxHp,col)
+      if(stacked)bar(x,b+10+p.slot*4,p.hp/p.maxHp,col,31);
+      else{label(Array.from(p.name).slice(0,8).join(''),x,y-11,col,12);bar(x,y-6,p.hp/p.maxHp,col)}
     }
     if(st&&st.carrier===p.id)label('携带电池',x,y-28,'#ffca63',12);
     if(p.search)bar(x,b+scale*23,p.search,'#82faff',65);

@@ -452,15 +452,15 @@ test('radio and supply calls use real map objects and expire after the objective
   assert.equal(g.pings.length, 0);
 });
 
-test('all four assisted weapons lock on before firing, recover a missed aim and conserve idle ammunition', () => {
+test('legacy wide aim on all four weapons locks before firing, recovers a missed aim and conserves idle ammunition', () => {
   for (const role of Object.keys(Game.ROLES)) {
     const g = squad(role), p = g.players[0];
     const side = enemy(g, 0, 150);
-    g.input(p.id, { assist: true, ax: 1 });
+    g.input(p.id, { assist: true, wideAim: true, ax: 1 });
     g.step(.02);
     assert.equal(p.a, Math.PI / 2);
     assert.equal(p.ammo, p.mag);
-    g.input(p.id, { fire: true, assist: true, ax: 1 });
+    g.input(p.id, { fire: true, assist: true, wideAim: true, ax: 1 });
     g.step(.02);
     assert.equal(g.events[0].target, side.id);
     assert.equal(p.ammo, p.mag - 1);

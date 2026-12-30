@@ -32,7 +32,7 @@ function together(...teams){
       for(const t of teams)t.game.step(.02);
     }
   };
-  return {step,m};
+  return {step,m,join:team=>{m.enter(team);teams.push(team)}};
 }
 function move(q,target,dx=0){q.x=target.x+dx;q.y=target.y}
 function call(g,p,id){
@@ -69,19 +69,20 @@ test('free port starts without a chapter and each extraction is immediately avai
 test('risk regions seed all twelve depots, and every tier has a distinct supply table',()=>{
   const {game:g}=squad('p');
   const byTier=[[],[],[],[]];
+  assert.deepEqual(g.loot.filter(v=>v.sealed).map(v=>v.risk).sort(),[3,4]);
   for(const box of g.loot){
     const p=g.players[0];
     const n=g.raidDrops.length;
     assert.equal(box.risk,Port.riskAt(box));assert(!box.opened);
-    move(p,box);g.input(p.id,{search:true});g.step(1.1);
+    move(p,box);g.input(p.id,{search:true});g.step(box.sealed?6.1:1.1);
     assert(box.opened);
     const loot=g.raidDrops.slice(n).map(d=>d.item);
     assert.equal(loot.filter(i=>Raid.guns[i.key]).length,1);
-    assert.equal(loot.some(i=>['chip','gold','core'].includes(i.key)),box.risk>=3);
-    byTier[box.risk-1].push(loot.reduce((a,v)=>a+Raid.value(v),0));
+    assert.equal(loot.some(i=>['chip','gold','core'].includes(i.key)),box.tier>=3);
+    byTier[box.tier-1].push(loot.reduce((a,v)=>a+Raid.value(v),0));
   }
   assert.equal(byTier.flat().length,12);
-  const means=byTier.map(v=>v.reduce((n,k)=>n+k,0)/v.length);
+  const means=byTier.filter(v=>v.length).map(v=>v.reduce((n,k)=>n+k,0)/v.length);
   assert(means.every((m,i)=>!i||m>means[i-1]));
   assert.equal(g.wave,1);assert.equal(g.reports.length,0);
 });
@@ -110,23 +111,119 @@ test('a depot is consumed only once and the next shared supply beacon vanishes o
   assert.equal(g.port.signal,null);assert.equal(g.raidDrops.length,7);
   assert.equal(new Set(g.raidDrops.map(d=>d.id)).size,g.raidDrops.length);
 });
+test('strongboxes need a hold or a live teammate, supplies never auto-equip and tracking is squad-local',()=>{
+  for(const quiet of [true,false]){
+    const a=squad('a',2),b=squad('b'),{step}=together(a,b);
+    const g=a.game,h=b.game,[p,helper]=g.players,box=g.loot.find(v=>v.sealed);
+    const pad=Terrain.rooms[box.room-1].panel;
+    move(p,box);move(helper,pad);
+    p.plates=p.kits=p.reserve=helper.reserve=0;
+    helper.reconnecting=!quiet;
+    assert.equal(Port.switchHeld(g,p,box),quiet);
+    g.input(p.id,{search:true});step(1.1);
+    assert(!box.opened);
+    assert.equal(g.alarmed.has(box.room),!quiet);
+    step(quiet?.8:5);
+    assert(box.opened);
+    assert.equal(p.plates+p.kits+p.reserve+helper.reserve,0);
+    assert(g.raidDrops.some(d=>Raid.items[d.item.key].type==='supply'));
+    assert(g.raidDrops.some(d=>['rail','frag'].includes(d.item.key)));
+    const closed=g.snapshot().port.exits.filter(e=>e.tracked);
+    assert.equal(closed.length,quiet?0:1);
+    assert(h.snapshot().port.exits.every(e=>!e.tracked));
+    if(!quiet){
+      const e=closed[0];move(p,e);call(g,p,e.id);assert(!g.exitCall);
+      const other=g.port.exits.find(v=>v.id!==e.id);
+      Port.trace(g,{...other,room:12});
+      assert.equal(g.snapshot().port.exits.filter(v=>v.tracked).length,2);
+      g.t+=24;call(g,p,e.id);assert(g.exitCall);
+    }
+  }
+});
+test('motor cutoff works solo, and the timed dock ladder also admits rival raiders',()=>{
+  const a=squad('a'),b=squad('b'),{step}=together(a,b),g=a.game,h=b.game;
+  const p=g.players[0],q=h.players[0],box=g.loot[4],ladder=Terrain.rooms[11].ladder;
+  move(p,Terrain.rooms[4].panel);
+  g.input(p.id,{search:true});step(1.1);
+  assert.equal(g.snapshot().loot[4].unpowered,15);
+  move(p,box);g.input(p.id,{search:true});step(1.1);
+  assert(box.opened);assert(!g.alarmed.has(box.room));
+  move(q,ladder.outside);assert.equal(Game.nearby(h,q),null);
+  move(p,ladder.inside);g.input(p.id,{search:true});step(1.1);
+  assert.equal(Terrain.roomAt(p.x,p.y),null);
+  assert.equal(h.snapshot().port.ladder,30);
+  h.input(q.id,{search:true});step(1.1);
+  assert.equal(Terrain.roomAt(q.x,q.y)?.id,12);
+  g.t=g.port.ladderUntil;assert.equal(Game.nearby(g,p),null);
+});
+test('all shipment permutations have separated, walkable lanes with comparable exit and first crate routes',()=>{
+  function path(a,b){
+    let length=0;
+    for(let i=0;i<16;i++){
+      const q=Terrain.waypoint(a,b);
+      assert(Terrain.clear(a,q,18));
+      length+=Math.hypot(q.x-a.x,q.y-a.y);
+      if(q.x===b.x&&q.y===b.y)return length;
+      a=q;
+    }
+    assert.fail('No route');
+  }
+  const rolls=new Set();
+  for(const north of [7,8])for(const south of [2,11,12]){
+    const teams=Array.from({length:4},(_,i)=>squad('s'+i,1,1,177+north*south+i));
+    for(const b of teams[0].game.loot)b.sealed=[north,south].includes(b.room);
+    together(...teams);
+    const at=teams.map(t=>t.game.players[0]);
+    rolls.add(at[0].x+','+at[0].y);
+    for(const p of at){
+      assert(Terrain.walkable(p.x,p.y,65));
+      assert(at.every(q=>p===q||Math.hypot(p.x-q.x,p.y-q.y)>820));
+    }
+    const length=sites=>at.map(p=>Math.min(...sites.map(q=>path(p,q))));
+    const range=v=>Math.max(...v)-Math.min(...v);
+    assert(range(length(Port.exits))<135);
+    assert(range(length(Terrain.rooms.map(r=>r.cache)))<115);
+    assert(range(length([north,south].map(id=>Terrain.rooms[id-1].cache)))<550);
+  }
+  assert(rolls.size>1);
+});
 test('a contested extraction loses progress, then its cooldown and simulation survive the host squad boarding',()=>{
   const a=squad('a',2),b=squad('b'),{step}=together(a,b);
   const g=a.game,h=b.game,e=g.port.exits[2],[p,distant]=g.players,rival=h.players[0];
-  move(p,e);call(g,p,e.id);step(4);
+  move(p,e);call(g,p,e.id);step(9);
+  assert.equal(g.phase,'playing');assert.equal(g.exitCall.progress,0);
+  assert.equal(distant.raid.status,'live');assert.equal(distant.raid.bag.length,2);
+  move(distant,e,-42);step(4);
   assert(g.exitCall.progress>.49);assert(h.snapshot().port.exits[2].active);
+  move(distant,e,-195);step(.04);
+  assert.equal(g.exitCall.progress,0);
+  move(distant,e,-42);step(4);
   move(rival,e,44);step(9);
   assert.equal(g.phase,'playing');assert.equal(g.exitCall.progress,0);
   assert(g.snapshot().port.exits[2].contested);
   move(rival,Terrain.zones[2]);step(8);
   assert.equal(g.phase,'won');assert.equal(h.phase,'playing');
-  assert.equal(p.raid.status,'safe');assert.equal(distant.raid.status,'lost');
-  assert.equal(h.raidDrops.length,2);
+  assert.equal(p.raid.status,'safe');assert.equal(distant.raid.status,'safe');
+  assert.equal(h.raidDrops.length,0);
   move(rival,e);
   call(h,rival,e.id);assert(!h.exitCall);
   step(15.1);assert(h.worldTick);
   call(h,rival,e.id);step(8);
   assert.equal(h.phase,'won');assert.equal(rival.raid.status,'safe');
+});
+test('a single caller cannot forfeit the other three live packs or abandon a revivable teammate',()=>{
+  const {game:g,profiles}=squad('a',4,1,177);
+  const [p,b,c,d]=g.players,e=g.port.exits[0];
+  move(p,e);call(g,p,e.id);g.step(10);
+  assert.equal(g.phase,'playing');
+  assert.equal(g.snapshot().port.exits[0].crew,1);
+  for(const q of g.players){assert.equal(q.raid.status,'live');assert.equal(q.raid.bag.length,2)}
+  move(b,e,42);move(c,e,-42);
+  d.hp=0;d.raid.bleed=23;g.step(9);
+  assert.equal(g.exitCall.progress,0);assert.equal(g.snapshot().port.exits[0].need,4);
+  d.hp=65;d.raid.bleed=0;move(d,e,80);g.step(8.1);
+  assert.equal(g.phase,'won');g.step(9);
+  for(const profile of profiles)assert.equal(profile.raid.escaped,1);
 });
 test('infected movement, attacks and variant windups resolve once for every squad under one world tick',()=>{
   const a=squad('a'),b=squad('b'),{step}=together(a,b),g=a.game,h=b.game;
@@ -157,7 +254,7 @@ test('nearby rival gunfire is visible once with local event ids; squad informati
 });
 test('each optional lair is activated only by approach; kills and trophies persist for the port, clears for the killing squad',()=>{
   for(let id=1;id<=4;id++){
-    const a=squad('a',1,id),b=squad('b',1,5-id),{m,step}=together(a,b);
+    const a=squad('a',1,id),b=squad('b',1,5-id),{join,step}=together(a,b);
     const g=a.game,h=b.game,q=h.players[0];
     step(.1);assert.equal(h.port.boss.status,'dormant');
     assert.equal(h.sortie,id);
@@ -165,7 +262,7 @@ test('each optional lair is activated only by approach; kills and trophies persi
     const boss=g.zombies.find(z=>z.lord);
     assert(boss);assert.equal(boss.lord,id);
     assert.equal(g.station.lord,h.station.lord);
-    const c=squad('c',1,id);m.enter(c);
+    const c=squad('c',1,id);join(c);
     assert.equal(c.game.station.lord,g.station.lord);
     assert.equal(c.game.port.boss.status,'active');
     if(id===1){for(const pod of [...h.zombies].filter(z=>z.vessel))h._damage(pod,q,100);step(.1)}

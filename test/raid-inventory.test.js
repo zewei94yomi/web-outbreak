@@ -11,6 +11,7 @@ const take=(g,p,action,id,rest)=>g.input(p.id,{raid:{action,id,...rest}});
 const trade=(profile,cmd)=>assert.equal(Raid.trade(profile,cmd).ok,true,JSON.stringify(cmd));
 function profile(rounds=36,count=0,drum=false){
   const a=Career.fresh();
+  trade(a,{action:'first',key:'carry'});
   a.raid.cash=3000;
   if(drum){
     trade(a,{action:'buy',key:'drum'});
@@ -75,10 +76,11 @@ test('R loads a half magazine once per tap, X redirects legacy ammo use to class
   take(g,p,'use',boxes(p)[0].id,{target:field.id});
   assert.equal(field.rounds,36);assert.equal(p.equipped,false);
   const last=boxes(p)[0];
+  assert.equal(Raid.value(last),Math.floor(Raid.items.ammo.sell*4/18));
   p.reserve=p.capacity;
   for(const target of [field.id,'primary',last.id,'missing',null,[field.id]]){
     take(g,p,'use',last.id,{target});
-    assert.equal(boxes(p).length,1);
+    assert.equal(boxes(p).length,2);
   }
   fire(g,p);
   assert.equal(p.ammo,p.mag-1);
@@ -87,19 +89,22 @@ test('R loads a half magazine once per tap, X redirects legacy ammo use to class
   assert(p.reload>0);
   g.input(0,{swap:true});g.step(p.reloadMax+.03);
   assert.equal(p.ammo,p.mag);assert.equal(p.reserve,p.capacity-1);
-  assert.equal(boxes(p).length,1);assert.equal(field.rounds,36);
+  assert.equal(boxes(p).length,2);assert.equal(field.rounds,36);
   assert(!Raid.canReload(p));checkView(g,p);
 });
 
-test('R refills the selected empty gun with its extended capacity, and falls back to class reload without a box',()=>{
+test('R stays on the class gun, explicit supply respects extended capacity and X draws it',()=>{
   const {g,p}=start(profile(1,1,true));
   const gun=Raid.carried(p),reserve=p.reserve;
   fire(g,p);
   assert(!p.equipped);assert.equal(gun.rounds,0);
-  assert.equal(Raid.ammoTarget(p),gun.id);
-  assert(Raid.canReload(p));checkView(g,p);
+  assert.equal(Raid.ammoTarget(p),'primary');
+  assert(!Raid.canReload(p));checkView(g,p);
   g.input(0,{reload:true});
-  assert(p.equipped);assert.equal(gun.rounds,27);assert(!boxes(p).length);
+  assert(!p.equipped);assert.equal(gun.rounds,0);assert.equal(boxes(p).length,1);
+  take(g,p,'use',boxes(p)[0].id,{target:gun.id});
+  assert(!p.equipped);assert.equal(gun.rounds,27);assert(!boxes(p).length);
+  g.input(0,{swap:true});assert(p.equipped);
   assert.equal(p.ammo,p.mag);assert.equal(p.reserve,reserve);
   assert(!Raid.canReload(p));checkView(g,p);
   for(let i=0;i<27;i++)fire(g,p);
@@ -145,6 +150,7 @@ test('two same-model guns keep IDs, mods and rounds through transfer, selective 
   assert.equal(loaded.rounds,26);assert.equal(q.rounds,26);
   fire(g,q);assert.equal(empty.rounds,25);checkView(g,q);
   const exit=g.port.exits[0];
+  p.x=exit.x+45;p.y=exit.y;
   q.x=exit.x;q.y=exit.y;
   take(g,q,'extract',String(exit.id));
   g.exitCall.progress=.99999;g.step(.025);assert.equal(g.phase,'won');

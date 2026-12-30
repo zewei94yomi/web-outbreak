@@ -114,11 +114,10 @@
     return level;
   }
 
-  // An open loading bay leads to each warehouse. A 108-unit gap fits the
-  // largest infected, with room to round a jamb. Benches and shelving occupy
-  // the continuous strips along both side walls, leaving a clear central aisle.
+  // Apertures, the ward divider, cache pads and switches are shared with
+  // navigation and both renderers. Keep clearance for a 39-radius pursuer.
   const wall = 12, side = 26, opening = 108;
-  const roomNames = ['应急仓', '检修库', '信号仓', '中继库', '机务仓', '高架库',
+  const roomNames = ['应急仓', '检修库', '隔离诊所', '中继库', '机务仓', '高架库',
     '电力仓', '转运库', '船材库', '集装仓', '油料仓', '船坞库'];
   const rooms = [], walls = [];
   const footprints = [...buildings, ...fortWalls].map(b => {
@@ -129,17 +128,28 @@
       return box;
     }
     const id = rooms.length + 1;
+    const offset=id===5?28:id===12?40:0;
+    const door={ x:x+offset, y:s, width:offset?96:opening };
+    const cache={x:x+(id===3?56:id===5?-55:id===12?-57:0),y:y-(id===3?29:id===5?36:id===12?25:18)};
+    const panel=id===5?{x:r+47,y,r:40}:{x:l+33,y:s+64,r:42};
     const room = { id, x, y, w, h, name: roomNames[id - 1], floor: landscape(x, y),
-      door: { x, y: s, width: opening }, cache: { x, y: y - 18 }, wall, side };
+      door, cache, panel, wall, side };
+    if(id===12)room.ladder={inside:{x:x+52,y:n+35,r:36},outside:{x:x+52,y:n-42,r:36}};
     rooms.push(room);
     box.room = room;
     const add = (left, top, right, bottom) => walls.push({ left, top, right, bottom });
-    add(l, n, l + side, s);
+    if(id===3){
+      room.west={x:l,y,width:96};
+      add(l,n,l+side,y-48);
+      add(l,y+48,l+side,s);
+      room.divider={left:x-7,top:n+wall,right:x+7,bottom:n+34};
+      walls.push(room.divider);
+    }else add(l, n, l + side, s);
     add(r - side, n, r, s);
     // Overlap the joins so a zero-radius sight ray cannot leak through a seam.
     add(l, n, r, n + wall);
-    add(l, s - wall, x - opening / 2, s);
-    add(x + opening / 2, s - wall, r, s);
+    add(l, s - wall, door.x - door.width / 2, s);
+    add(door.x + door.width / 2, s - wall, r, s);
     return box;
   });
 
@@ -192,18 +202,27 @@
       else if (min === t) y = b.top - r;
       else y = b.bottom + r;
       if (b.room) {
+        const {door,west,divider}=b.room;
         const top = b.top + wall + r, bottom = b.bottom - wall - r;
         if (top <= bottom) {
-          const u = Math.max(b.left + side + r, Math.min(b.right - side - r, p.x));
-          const v = Math.max(top, Math.min(bottom, p.y));
-          const d = (p.x - u) ** 2 + (p.y - v) ** 2;
-          if (d < min * min) { x = u; y = v; }
-          const gap = opening / 2 - r;
-          if (gap >= 0) {
-            const a = Math.max(b.room.x - gap, Math.min(b.room.x + gap, p.x));
-            const z = Math.max(top, p.y);
-            if ((p.x - a) ** 2 + (p.y - z) ** 2 < Math.min(min * min, d)) { x = a; y = z; }
+          let best=min*min;
+          const project=(l,t,u,v)=>{
+            if(l>u||t>v)return;
+            const a=Math.max(l,Math.min(u,p.x)),z=Math.max(t,Math.min(v,p.y));
+            const cost=(a-p.x)**2+(z-p.y)**2;
+            if(cost<best){best=cost;x=a;y=z}
+          };
+          const left=b.left+side+r,right=b.right-side-r;
+          const aisle=divider?divider.bottom+r:top;
+          project(left,aisle,right,bottom);
+          if(divider){
+            project(left,top,divider.left-r,bottom);
+            project(divider.right+r,top,right,bottom);
+            const half=west.width/2-r;
+            project(b.left-r,west.y-half,divider.left-r,west.y+half);
           }
+          const gap=door.width/2-r;
+          project(door.x-gap,aisle,door.x+gap,b.bottom+r);
         }
       }
       p.x = x; p.y = y;
@@ -253,11 +272,22 @@
             if (walkable(x, y, r)) points.push({ x, y });
           }
         }
-        if (b.room && pad < opening / 2) {
-          for (const dx of [-opening / 2 + pad, opening / 2 - pad]) {
+        if (b.room && pad < b.room.door.width / 2) {
+          const {door,west,divider}=b.room;
+          for (const dx of [-door.width / 2 + pad, door.width / 2 - pad]) {
             for (const y of [b.bottom + pad, b.bottom - wall - pad]) {
-              const x = b.room.x + dx;
+              const x = door.x + dx;
               if (walkable(x, y, r)) points.push({ x, y });
+            }
+          }
+          if(west){
+            for(const dy of [-west.width/2+pad,west.width/2-pad]){
+              for(const x of [b.left-pad,b.left+side+pad]){
+                if(walkable(x,west.y+dy,r))points.push({x,y:west.y+dy});
+              }
+            }
+            for(const x of [divider.left-pad,divider.right+pad]){
+              if(walkable(x,divider.bottom+pad,r))points.push({x,y:divider.bottom+pad});
             }
           }
         }

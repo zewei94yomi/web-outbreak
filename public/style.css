@@ -247,6 +247,8 @@ body:has(#atlas:not([hidden])) #toast{display:none}
 #crew span{font-size:11px;color:#ddd}
 #crew .down span{color:var(--green)}
 #crew .away{opacity:.6}
+#crew [data-pulse=aid]{box-shadow:inset 0 0 0 1px #78ffb4}
+#crew [data-pulse=blocked] b::before{content:'遮挡 ';color:#ff9867}
 #round{position:absolute;left:50%;transform:translateX(-50%);text-align:center;width:min(40vw,405px);white-space:nowrap;display:flex;flex-direction:column;align-items:center;gap:4px}
 #round .chapter{position:relative;justify-content:center;gap:8px;padding:0 16px 2px;min-height:var(--head-size);font-size:15px;max-width:100%}
 #round #wave{font:900 21px var(--mono);color:var(--orange)}
@@ -968,4 +970,26 @@ body:has(#embers[hidden]) *,body:has(#embers[hidden]) :is(button,div):before{ani
  #techPaths button small{font-size:10px}
  #labRisk i{height:6px}
  #labNotice{font-size:10px}
+}
+
+#labPanel {overflow:auto;align-items:safe center}
+#engineers{padding:9px 12px;background:#102c32;border-left:2px solid #80ddc7;font-size:13px}
+#engineers>div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#engineers>div+div{margin-top:7px}
+#serviceTime,#dayRequest{color:#99e0d2}
+#engineers button{min-height:36px;padding:4px 7px;font-size:13px;flex:1;background:#17242c;border:1px solid #719b9f}
+#engineers button:disabled{opacity:.52}
+#engineers #passRequest{flex:none}
+@media(max-width:520px){#engineers{padding:6px;font-size:12px}#engineers button{font-size:12px;padding:3px}}
+#labPanel,#labWindow{touch-action:pan-y;overscroll-behavior:contain}
+#labWindow .labHead{position:sticky;top:0;z-index:2;background:#182331}
+@media (orientation:landscape) and (min-width:620px) and (max-height:515px){
+ #labWindow:has(#engineers:not([hidden])){grid-template-columns:minmax(155px,24%) minmax(0,1fr);width:min(100%,844px)}
+ #labWindow :is(.labHead,#labRisk,#labNotice){grid-column:1/-1}
+ #labWindow #engineers{grid-row:3/5;padding:6px;align-self:stretch}
+ #labWindow #engineers>div{flex-wrap:wrap;font-size:12px;gap:4px}
+ #labWindow #engineers button{height:32px;min-height:32px;flex-basis:100%}
+ #labWindow #techPaths{--connector:8px}
+ #labWindow #techPaths button{padding-inline:4px;font-size:12px;gap:2px}
+ #labWindow #techPaths .icon{width:24px;height:24px}
 }

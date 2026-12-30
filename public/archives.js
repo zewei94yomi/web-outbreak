@@ -8,11 +8,14 @@ function createArchives({offline,show,toast,load,saveNow,requestRecent}){
   const format=code=>code.match(/.{4}/g).join('-');
   const stage=m=>'第 '+m.day+' 天 · '+({day:'白昼',dusk:'黄昏',night:'守夜'})[m.period];
   const stamp=m=>new Date(m.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
-  let current=null,local=null,failed=false,until=0;
+  let current=null,local=null,stored=null,failed=false,until=0;
   let list=[];
-  try{
-    list=JSON.parse(localStorage.getItem(key)||'[]').filter(m=>Checkpoint.valid(m?.code)&&m.time&&Array.isArray(m.crew));
-  }catch{}
+  function refreshIndex(){
+    try{
+      list=JSON.parse(localStorage.getItem(key)||'[]').filter(m=>Checkpoint.valid(m?.code)&&m.time&&Array.isArray(m.crew));
+    }catch{}
+  }
+  refreshIndex();
   function status(text){$('archiveMessage').textContent=text}
   function render(){
     $('archivesHome').classList.toggle('populated',!!list.length);
@@ -27,6 +30,7 @@ function createArchives({offline,show,toast,load,saveNow,requestRecent}){
     if(!meta||!Checkpoint.valid(meta.code))return;
     current=meta;
     if(meta.time){
+      if(offline)refreshIndex();
       list=[meta,...list.filter(a=>a.code!==meta.code)];
       if(!offline)list=list.slice(0,32);
       try{localStorage.setItem(key,JSON.stringify(list))}
@@ -72,14 +76,15 @@ function createArchives({offline,show,toast,load,saveNow,requestRecent}){
     const dawn=$('archiveDawn').checked;
     if(!offline){load({code,dawn});return}
     try{
-      const file=JSON.parse(localStorage.getItem(slot(code)));
+      const bytes=localStorage.getItem(slot(code)),file=JSON.parse(bytes);
       const game=Checkpoint.restore(file,code,dawn);
       if(game.players.length!==1)throw Error();
-      local=file;failed=false;current=(dawn?file.dawn:file).meta;
+      local=file;stored=bytes;failed=false;current=(dawn?file.dawn:file).meta;
       load({game});
     }catch{status('未能恢复该进度，请检查存档或尝试另一时间点')}
   }
   function recent(){
+    if(offline)refreshIndex();
     status('');
     $('archiveForm').hidden=offline;
     $('archivePicker').hidden=false;
@@ -93,7 +98,7 @@ function createArchives({offline,show,toast,load,saveNow,requestRecent}){
     $('archiveFallback').hidden=offline&&!list.length;
     $('archiveIntro').textContent=offline?
       (list.length?'选择存档，继续守卫你的据点。':'暂时没有存档。开始无尽围城并建好核心后，将自动存档。'):
-      '队长读档后，队友用原代号加入小队，再一起出发。'+(list.length?'也可直接选择最近的存档。':'新存档会在建好核心后出现。');
+      '队长读档后，队友用原设备加入小队，再一起出发。'+(list.length?'也可直接选择最近的存档。':'新存档会在建好核心后出现。');
     $('archiveList').replaceChildren();
     for(const m of list){
       const b=document.createElement('button');
@@ -111,7 +116,7 @@ function createArchives({offline,show,toast,load,saveNow,requestRecent}){
     status(text);reset();toast(text,3600);
   }
   function startSolo(){
-    local=null;failed=false;
+    local=stored=null;failed=false;
     const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
     current={code};
   }
@@ -120,7 +125,14 @@ function createArchives({offline,show,toast,load,saveNow,requestRecent}){
     if(!manual&&(failed||!Checkpoint.due(g,local?.meta)))return false;
     try{
       const file=Checkpoint.record(g,current.code,[],local);
-      localStorage.setItem(slot(current.code),JSON.stringify(file));
+      const key=slot(current.code),bytes=JSON.stringify(file);
+      // Checkpoint files change independently of the solo career ledger.
+      // A stale tab must not roll a different tab's base back to yesterday.
+      if(localStorage.getItem(key)!==stored){
+        failed=true;error('该据点已由其他页面更新，本页未覆盖存档。请回首页重新载入。');return false;
+      }
+      localStorage.setItem(key,bytes);
+      stored=bytes;
       remember(file.meta);
       local=file;failed=false;
       if(manual)status('进度已保存');
@@ -143,5 +155,5 @@ function createArchives({offline,show,toast,load,saveNow,requestRecent}){
       if(!$('archivePicker').hidden)populate();
     },
     saved(meta,notify){remember(meta);if(notify){reset();status('小队进度已保存');toast('小队进度已保存')}},
-    clear(){local=current=null;failed=false}};
+    clear(){local=current=stored=null;failed=false}};
 }

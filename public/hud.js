@@ -243,9 +243,11 @@
     team.forEach((p, i) => {
       const row = $('crew').children[i];
       row.classList.toggle('down', !p.hp);
-      row.classList.toggle('away', !p.connected);
+      row.classList.toggle('away', !p.connected||!!p.reconnecting);
+      const aid=me.role==='medic'&&me.hp&&!me.skillCd&&Game.pulse(me,p);
+      if(row.dataset.pulse!==(aid||''))row.dataset.pulse=aid||'';
       row.querySelector('i').style.width = (p.hp ? p.hp / p.maxHp : p.revive) * 100 + '%';
-      set(row.lastChild, !p.connected ? '掉线' : p.raid?.status==='dead'?'阵亡':!p.hp ? (p.raid?.bleed?Math.ceil(p.raid.bleed)+'s':'救援') :
+      set(row.lastChild, p.reconnecting?'断 '+p.grace+'s':!p.connected ? '掉线' : p.raid?.status==='dead'?'阵亡':!p.hp ? (p.raid?.bleed?Math.ceil(p.raid.bleed)+'s':'救援') :
         s.station?.carrier === p.id ? '电池' : p.mounted ? '架枪' : p.sidearm ? '缺弹' :
         p.skillCd ? Math.ceil(p.skillCd) + 's' : '就绪');
     });
@@ -276,7 +278,7 @@
     const active = s.phase === 'break';
     $('vote').hidden = !active;
     if (!active) return;
-    const crew=s.players.filter(p=>p.connected&&p.raid?.status!=='dead'),solo=crew.length===1;
+    const crew=s.players.filter(p=>p.connected&&!p.reconnecting&&p.raid?.status!=='dead'),solo=crew.length===1;
     const voted=crew.filter(p=>p.vote).length;
     set($('voteRule'),s.confirming?'全员已选 · 即将生效':solo?'选择后立即生效':'已选 '+voted+'/'+crew.length+' · 多数票生效');
     set($('clock'),s.confirming?'✓':Math.ceil(s.wait)+'s');
@@ -326,12 +328,14 @@
     const refill=!!carried&&Raid.ammoTarget(p)===carried.id;
     const low=p.sidearm||(!p.mounted&&!gun&&p.reserve===0)||(refill&&!boxes&&carried.rounds<=5);
     $('bag').disabled=!playing;
-    $('reload').disabled=p.raid?!Raid.canReload(p):!!(gun||p.mounted||p.sidearm||(parts!=null&&!p.reserve));
-    const reload=gun&&p.raid&&p.ammo>=p.mag?'弹匣已满':
-      refill&&boxes?'用 1 盒弹药补充'+Raid.items[carried.key].name:
-      gun&&p.raid?'携行枪需要弹药盒':p.raid&&!p.reserve&&boxes?'用 1 盒弹药补充职业枪':'换弹';
-    if($('reload').title!==reload+' (R)'){
-      $('reload').title=reload+' (R)';
+    $('reload').disabled=p.raid?!playing||p.mounted||(!boxes&&!Raid.canReload(p)):!!(gun||p.mounted||p.sidearm||(parts!=null&&!p.reserve));
+    const box=p.raid&&Raid.ammoBox(p);
+    const reload=!p.raid?'换弹 (R)':(p.ammo===p.mag?'弹匣已满':
+      !gun&&p.reserve?'R · 职业枪换匣，消耗 '+Math.min(p.mag-p.ammo,p.reserve)+' 发备弹':
+      box?'R · 弹盒补给'+(gun?Raid.items[carried.key].name:'职业枪备弹')+' '+Raid.boxSupply(p,box,Raid.ammoTarget(p)).gain+' 发':
+      '需要弹药盒')+(boxes?' · 长按 R 或点弹量指定补给':'');
+    if($('reload').title!==reload){
+      $('reload').title=reload;
       $('reload').setAttribute('aria-label',reload);
     }
     set($('gunName'),p.mounted?'重机枪':p.sidearm?'应急手枪':gun?.name||Game.ROLES[p.role].weapon);
@@ -339,7 +343,7 @@
     set($('mag'),p.mounted?'发':p.sidearm?'单发':p.reload?p.reload.toFixed(1):'/ '+p.mag);
     $('reload').style.setProperty('--ammo',p.mounted||p.sidearm?'100%':
       100*(p.reload?1-p.reload/p.reloadMax:p.ammo/p.mag)+'%');
-    set($('reserve'),p.mounted?'弹链':refill&&boxes?(carried.rounds?'弹盒 '+boxes:'R 补枪'):
+    set($('reserve'),p.mounted?'弹链':refill&&boxes?'弹盒 '+boxes:
       gun&&p.raid?(p.ammo<=5?'缺弹盒':'弹盒 0'):p.sidearm?'需补弹':gun?'限弹':parts==null?'背包':'备 '+p.reserve);
     set($('armor'),'◇ '+(p.plates||0));
     set($('kits'),p.kits||0);
@@ -349,11 +353,14 @@
     $('search').hidden=!site;
     $('search').disabled=!!p.search;
     if(site){
-      $('search').classList.toggle('danger',!!site.alarm);
+      const quiet=s.port&&PortRaid.switchHeld(s,p,site);
+      $('search').classList.toggle('danger',!!site.alarm&&!quiet);
       icon($('search').querySelector('i'),site.weapon?Game.WEAPONS[site.weapon].icon:
         ({ammo:'drum',med:'triage',scrap:'charge'})[site.stock]||'triage');
       const supply=({ammo:'弹药箱',med:'医疗箱',scrap:'零件箱'})[site.stock]||'物资';
-      set($('search').querySelector('span'),p.search?'搜刮中 '+Math.floor(p.search*100)+'%':
+      set($('search').querySelector('span'),p.search?(site.fixture?'操作中 ':'搜刮中 ')+Math.floor(p.search*100)+'%':
+        site.fixture?site.fixture:quiet?'静默开启'+(site.sealed?'军械箱':supply):
+        site.sealed?'强开 6 秒 · 近撤点封锁':
         site.alarm?'强开'+supply+' · 警报':st?.vault&&site.room===st.room?'搜刮军械库 · 已断电':
         site.weapon&&!p.raid?'换取 '+Game.WEAPONS[site.weapon].name:'搜刮'+supply);
       $('search').style.setProperty('--progress',100*p.search+'%');
@@ -398,7 +405,7 @@
     if(!$('give').disabled)recipients.push('递包给 '+gift.name);
     if(!$('pass').disabled)recipients.push('递枪给 '+recipient.name);
     set($('recipient'),recipients.length?recipients.join('　'):s.players.length>1?'靠近队友可递急救包或备用武器':
-      p.raid?'携行枪打空后仍在背包 · 有弹药盒时按 R 补弹并换回':'特殊武器打空后自动切回职业武器');
+      p.raid?'R 只装手中枪 · 长按 R 或点弹量指定补给，X 切枪':'特殊武器打空后自动切回职业武器');
     set($('fabricate').querySelector('b'),p.raid?'补职业弹':'补充弹药');
     $('partLine').hidden=$('craft').hidden=$('craftHint').hidden=parts==null;
     if(parts!=null) {
@@ -455,6 +462,8 @@
     else if(night)call=fronts+'来袭 · 击退 '+c.nightKills;
     else if(threshold)call='天要黑了 · 布防'+fronts+'面';
     else if(BuildUI.open())call='今晚来袭 · '+fronts;
+    else if(c.job?.status==='open')call='可选 · '+c.job.task+' → '+c.job.bonus;
+    else if(c.job?.status==='earned')call='已安排 · '+c.job.bonus;
     else if(full)call='建材已满 · '+(core.level<3?'升级核心扩充仓储':'优先加固工事');
     else {
       const find=Charts.assignment(s,p);
@@ -744,7 +753,7 @@
     const c=s.camp;
     $('summary').replaceChildren(
       stat('存活时长',displayTime(Math.floor(s.t))),stat('全队击杀',s.kills),
-      s.port?stat('物资搜刮',s.players.reduce((n,r)=>n+(r.searches||0),0)):c?stat('建材收集',c.gathered):stat('完成任务',s.stations),
+      s.port?stat('全队搜刮物资点',s.players.reduce((n,r)=>n+(r.searches||0),0)):c?stat('建材收集',c.gathered):stat('完成任务',s.stations),
       s.port?stat('成功撤离',s.players.filter(r=>r.raid?.status==='safe').length+'/'+s.players.length):c?stat('建成工事',c.built):stat('突发事件',s.eventCount||0));
     if(s.port)set($('report'),title+'　/　'+(s.port.wonBoss?'已击杀 '+s.port.boss.name:'第七港区'));
     else set($('report'),title+' · '+(s.difficulty==='nightmare'?'噩梦':'标准')+' · 第 '+s.wave+
@@ -757,7 +766,7 @@
       name.append(el('b', p.name + (p.id === me ? ' (你)' : '')), el('small', Game.ROLES[p.role].name+evac));
       row.append(name, stat('击杀', p.kills), stat('助攻', p.assists), stat('救起', p.revives),
         s.port?stat('击倒敌队',p.downs||0):c?stat('采集',p.gathered||0):stat('回血',p.healing),
-        c?stat('建造',p.built||0):stat('搜刮',p.searches||0),
+        c?stat('建造',p.built||0):stat('个人搜刮点',p.searches||0),
         c?stat('修复',p.repairs||0):stat('转交',p.shares||0));
       return row;
     }));
@@ -767,7 +776,7 @@
     const win=s.port?extracted+' 人撤离并带回装备。':s.mode==='raid'?(s.early?'快艇提前撤离':'关主已击败')+' · '+extracted+' 人带回装备。':'全队成功撤离。';
     const status=(s.phase==='won'?win:s.port?(s.failure==='timeout'?'港区已封锁。':'全队未能撤离。'):s.failure==='timeout'?'港区已封锁。跟随箭头，优先完成本章任务。':
       s.failure==='breach'?'防线被攻破。留人守住火力位，使用零件抢修。':'全员倒地。留好急救包，掩护队友救援。')+
-      ' 搜刮 '+teamLoot+' 箱 · 转交物资 '+gifts+' 次';
+      ' 全队搜刮 '+teamLoot+' 处 · 转交物资 '+gifts+' 次';
     const verdict=s.phase==='won'?'据点守住了，全队撤离。':
       s.failure==='noBase'?'天黑前点「建造」，选择空地放置核心。':
       s.failure==='breach'?'据点失守。留人修墙、补弹，优先修复核心。':

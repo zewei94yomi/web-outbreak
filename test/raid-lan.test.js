@@ -37,7 +37,7 @@ async function fixture(t){
       }
       assert.fail('missing '+type+' '+JSON.stringify(history.filter(m=>m.type==='error')));
     };
-    const send=(type,msg={})=>socket.send(JSON.stringify({type,mission:12,mapWidth:T.W,...msg}));
+    const send=(type,msg={})=>socket.send(JSON.stringify({type,mission:14,mapWidth:T.W,...msg}));
     const state=async test=>(await read('state',m=>test(m.state))).state;
     const trade=async(cmd,ok=true)=>{
       send('career',{action:'trade',cmd});
@@ -78,11 +78,21 @@ function extract(g,p,id=1){
   assert.equal(g.exitCall.id,id);
   g.exitCall.progress=.99999;
 }
-test('v11 lobby must refresh before deploying in a free port',async t=>{
-  const {connect,game}=await fixture(t);
+test('stale pages cannot deploy, trade, resume or open a save even at the same map width',async t=>{
+  const {connect,game,stored}=await fixture(t);
   const c=await connect();
-  c.send('join',{mode:'raid',mission:11});
-  assert.equal((await c.read('error')).code,'expired');
+  const hello=c.history.find(m=>m.type==='lobby');
+  assert.equal(hello.mission,14);
+  assert.equal(hello.mapWidth,T.W);
+  for(const mission of [11,12,13,undefined]){
+    for(const type of ['join','career','load','resume']){
+      c.send(type,{mode:'raid',wait:false,mission,action:'trade',cmd:{action:'buy',key:'scope'}});
+      const failure=await c.read('error');
+      assert.equal(failure.code,'expired');
+      assert.match(failure.message,/刷新网页/);
+    }
+  }
+  assert.deepEqual(stored(c.key).raid,c.profile.raid);
   assert.equal(game.players.length,0);
 });
 test('LAN merchant debits the equipped gun once, persists rounds on exit, rejects forged and duplicate commands',async t=>{
@@ -100,6 +110,8 @@ test('LAN merchant debits the equipped gun once, persists rounds on exit, reject
   assert.equal(fit.load[0].mods[0],'scope');
   assert.deepEqual(await a.trade({action:'fit',id:gun.id,mod:part},false),fit);
   assert.deepEqual(stored(a.key).raid,fit);
+  assert.equal(fit.first,'class');
+  assert.equal((await a.trade({action:'first',key:'carry'})).first,'carry');
   const seat=await join(a,{wait:false});
   const state=await a.state(s=>s.players[0].raid);
   assert.equal(state.mode,'raid');
@@ -191,13 +203,13 @@ test('LAN leave forfeits field items and a reopened profile cannot re-enter the 
   assert(!stored(b.key).raid.load.length);
 });
 
-// Public protocol v12. These are separate WebSocket connections with real
+// Public protocol v14. These are separate WebSocket connections with real
 // room codes, deploy debits, independent results and on-disk receipts.
 async function rivalTeams(t){
   const f=await fixture(t);
   const a=await f.connect(),b=await f.connect();
-  const first=await join(a,{mission:12,wait:false,sortie:3});
-  const second=await join(b,{mission:12,wait:false,sortie:1,create:true});
+  const first=await join(a,{wait:false,sortie:3});
+  const second=await join(b,{wait:false,sortie:1,create:true});
   function team(id){return [...f.room.clients].find(ws=>ws.seat?.id===id).seat.team}
   const {game:g}=team(first.id),{game:h}=team(second.id);
   assert.notEqual(g,h);assert.equal(g.port,h.port);assert(g.port);
@@ -245,6 +257,8 @@ test('LAN squad hands off an empty gun, uses a selected box and R independently,
   const {game:g,connect,stored}=await fixture(t);
   const a=await connect(),b=await connect();
   await a.trade({action:'fit',id:'w1',mod:'w4'});
+  await a.trade({action:'first',key:'carry'});
+  await b.trade({action:'first',key:'carry'});
   await b.trade({action:'load',id:'w5'});
   const stock=await b.trade({action:'buy',key:'ammo'});
   await b.trade({action:'load',id:stock.stash.at(-1).id});
@@ -264,6 +278,7 @@ test('LAN squad hands off an empty gun, uses a selected box and R independently,
   const ready=await b.state(s=>s.players[1].rounds===21);
   const bag=ready.players[1].raid.bag;
   assert.equal(bag.find(v=>v.id===empty.id).rounds,18);assert(!bag.some(v=>v.key==='ammo'));
+  move(p,g.port.exits[1],45);
   extract(g,q,2);
   await b.state(s=>s.phase==='won');
   const guns=stored(b.key).raid.stash.filter(v=>v.key==='lynx');
@@ -320,6 +335,9 @@ test('rivals need line of sight and held fire, cannot shoot through a wall, and 
   a.send('input',{assist:true});
   const view=await a.state(s=>s.players[0].aimTarget===q.id);
   assert.equal(view.rivals[0].hp,q.maxHp);assert.equal(p.rounds,36);
+  assert.equal(view.players[0].weapon,p.role);
+  a.send('input',{swap:true});
+  await a.state(s=>s.players[0].weapon==='lynx');
   a.send('input',{assist:true,fire:true});
   await b.state(s=>s.players[0].hp<s.players[0].maxHp);
   assert(p.rounds<36);

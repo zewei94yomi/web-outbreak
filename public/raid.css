@@ -70,6 +70,16 @@
 .rkGauge i{display:block;flex:1;height:5px;background:#353b39}
 .rkGauge i.on{background:var(--rkG)}
 #rkLoad .rkGauge{margin-bottom:11px}
+#raidPanel #rkLoad .rkFirst,#raidField #rkCarry .rkPriority{height:30px;padding:0 9px;font-size:12px;letter-spacing:0;color:var(--rkG);white-space:nowrap}
+#raidField #rkCarry .rkPriority[aria-pressed=true]{color:var(--rkA);border-color:currentColor}
+@media(max-width:600px),(max-height:500px){
+ #raidPanel #rkLoad .rkFirst,#raidField #rkCarry .rkPriority{height:28px;font-size:11px;padding:0 5px}
+ #raidPanel #rkLoad .rkGroup{letter-spacing:0}
+}
+@media(max-width:420px){
+ #rkCarry .rkGauge{display:none}
+ #rkCarry{justify-content:space-between}
+}
 #rkLoad .rkEmpty{padding:15px 4px}
 .rkCategories{gap:2px;margin-bottom:9px}
 .rkMerchant{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:9px 0 5px}

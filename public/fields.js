@@ -677,6 +677,12 @@ window.createSkillFields=function(T,scene,port){
       const age=other.born===null?0:now-other.born;
       crowd+=1.06*sat(1-Math.hypot(e.x-f.x,e.y-f.y)/315)*sat((other.limit-age)*2);
     }
+    // Reserve contrast for hostile windups and impact telegraphs.
+    if(['shield','pulse','repulse','heal','revive','zap','chain','turret'].includes(f.type)){
+      if(s.hazards.some(h=>Math.hypot(h.x-f.x,h.y-f.y)<210+(h.r||0))||
+        s.zombies.some(z=>z.wind&&Math.hypot(z.x-f.x,z.y-f.y)<280))crowd+=.82;
+      crowd*=1.48;
+    }
     return 1/(1+crowd);
   }
   function update(s,id,time,floor,motion,low){
