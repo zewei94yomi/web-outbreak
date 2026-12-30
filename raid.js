@@ -58,6 +58,7 @@
   function value(v){
     if(!valid(v?.key))return 0;
     const def=items[v.key];
+    if(v.key==='ammo')return Math.floor(def.sell*(v.left??1));
     if(def.type!=='gun')return def.sell;
     const extra=v.mods.reduce((sum,k)=>sum+items[k].sell,0);
     // The price of each spent round is less than the cost to replace it.
@@ -72,7 +73,7 @@
     return Object.hasOwn(guns,key)?{key,id,mods:[],rounds:guns[key].mag}:{key,id};
   }
   function fresh(){
-    return {cash:650,found:0,escaped:0,cleared:[],seq:6,
+    return {cash:650,found:0,escaped:0,cleared:[],seq:6,first:'class',
       load:[make('lynx','w1'),make('aid','w2')],
       stash:[make('reflex','w3'),make('brake','w4'),make('ammo','w5'),make('plates','w6')]};
   }
@@ -81,7 +82,7 @@
     if(raw==null)return fresh(); // Existing careers get a starter kit once.
     const result={cash:integer(raw.cash),found:integer(raw.found),escaped:integer(raw.escaped),
       cleared:[1,2,3,4].filter(id=>Array.isArray(raw.cleared)&&raw.cleared.includes(id)),
-      seq:integer(raw.seq),load:[],stash:[]};
+      seq:integer(raw.seq),first:raw.first==='class'?'class':'carry',load:[],stash:[]};
     const ids=new Set();
     for(const key of ['load','stash']){
       if(!Array.isArray(raw[key]))continue;
@@ -90,6 +91,10 @@
         ids.add(v.id);
         result.seq=Math.max(result.seq,Number(v.id.slice(1)));
         const item=make(v.key,v.id);
+        if(item.key==='ammo'&&v.left!==undefined){
+          if(!Number.isFinite(v.left)||v.left<=0)continue;
+          item.left=Math.min(1,v.left);
+        }
         if(item.mods){
           const seen=new Set();
           for(const k of Array.isArray(v.mods)?v.mods:[]){
@@ -117,6 +122,10 @@
     const a=profile?.raid;
     if(!a||!cmd||typeof cmd!=='object')return fail('无效委托');
     const {stash,load}=a;
+    if(cmd.action==='first'&&['class','carry'].includes(cmd.key)){
+      a.first=cmd.key;
+      return ok(cmd.key==='class'?'首发职业枪':'首发携行枪 · 无弹时改用职业枪');
+    }
     if(cmd.action==='buy'){
       if(!valid(cmd.key)||!items[cmd.key].buy)return fail('商人没有这件物品');
       const def=items[cmd.key];
@@ -196,11 +205,12 @@
     if(!p.raid)p.raid={bag:[],gun:null,status:'live',bleed:0,lost:0};
   }
   function equip(p,item,draw=true){
+    const drawn=p.equipped;
     p.raid.gun=item?.id||null;
     p.rounds=item?.rounds||0;
     p.special=p.rounds?item.key:null;
     p.equipped=draw&&!!p.special;
-    p.cooldown=Math.max(.18,p.cooldown);
+    if(drawn||p.equipped)p.cooldown=Math.max(.18,p.cooldown);
   }
   const carried=p=>p.raid?.bag.find(v=>v.id===p.raid.gun);
   // The class magazine and the selected field gun are independent. A
@@ -208,24 +218,36 @@
   // Use the same decision for simulation objects and client snapshots.
   function ammoTarget(p){
     const gun=carried(p);
-    if(gun&&(!gun.rounds||(p.equipped??(p.weapon===gun.key))))return gun.id;
+    if(gun?.rounds&&(p.equipped??(p.weapon===gun.key)))return gun.id;
     return 'primary';
+  }
+  // Store the fraction of a universal box, not the calibre of the last
+  // recipient. Always round DOWN to whole rounds when switching targets.
+  function boxSupply(p,box,target){
+    const gun=target==='primary'?null:p.raid.bag.find(v=>v.id===target&&items[v.key].type==='gun');
+    if(!box||box.key!=='ammo'||(!gun&&target!=='primary'))return {gain:0};
+    const max=gun?stats(gun).mag:p.capacity;
+    const perBox=gun?Math.ceil(max/2):2*(p.primaryMag??p.mag);
+    const left=box.left??1;
+    const gain=Math.min(max-(gun?gun.rounds:p.reserve),Math.floor(perBox*left+1e-8));
+    return {gun,gain,left:Math.max(0,left-gain/perBox)};
+  }
+  function ammoBox(p,target=ammoTarget(p)){
+    let best;
+    for(const v of p.raid.bag){
+      if(v.key==='ammo'&&(!best||(v.left??1)<(best.left??1))&&boxSupply(p,v,target).gain>0)best=v;
+    }
+    return best;
   }
   function canReload(p){
     if(!p?.hp||!p.connected||p.mounted||p.raid?.status!=='live')return false;
-    const box=p.raid.bag.some(v=>v.key==='ammo');
-    if(ammoTarget(p)!=='primary'){
-      const gun=carried(p);
-      if(box)return gun.rounds<stats(gun).mag;
-      if(gun.rounds)return false;
-      // A spent field gun with no box leaves the class gun in hand.
-    }
-    return !p.reload&&(p.primaryAmmo??p.ammo)<(p.primaryMag??p.mag)&&(p.reserve>0||box);
+    if(ammoTarget(p)!=='primary')return !!ammoBox(p);
+    return !p.reload&&(p.primaryAmmo??p.ammo)<(p.primaryMag??p.mag)&&(p.reserve>0||!!ammoBox(p));
   }
   function reload(g,p){
     if(!canReload(p))return;
     const target=ammoTarget(p);
-    const box=p.raid.bag.find(v=>v.key==='ammo');
+    const box=ammoBox(p,target);
     if(box&&(target!=='primary'||!p.reserve)){
       // Ignore duplicate quick-reload packets in the same simulation tick.
       if(p.raid.lastRefill===g.t)return;
@@ -253,7 +275,7 @@
     }
     const bag=p.raid.bag=list.map(v=>({...copy(v),id:'r'+ ++g.raidSerial}));
     const first=bag.find(v=>items[v.key].type==='gun');
-    if(first)equip(p,first);
+    if(first)equip(p,first,a.first!=='class');
   }
   function inside(p,d){
     return Math.hypot(p.x-d.x,p.y-d.y)<=radius&&T.clear(p,d);
@@ -262,20 +284,24 @@
     if(!p?.hp||!p.connected||s.phase!=='playing'||!s.raidDrops)return [];
     return s.raidDrops.filter(d=>inside(p,d));
   }
-  // The HUD and host pack the most valuable items that fit first. Deliberately
-  // dropped gear is selectable by hand, but a sweep must not take it back.
-  function quickList(s,p){
+  // 0/1 knapsack shared by the HUD and host. Survival reserves a single
+  // missing first-aid kit; the other slots still maximize resale value.
+  function quickList(s,p,survival=false){
     if(p?.raid?.status!=='live')return [];
-    let free=capacity-used(p.raid.bag);
+    const free=capacity-used(p.raid.bag);
     if(free<=0)return [];
-    return nearby(s,p).filter(d=>d.droppedBy!==p.id&&items[d.item.key].size<=free)
-      .sort((a,b)=>value(b.item)-value(a.item)||items[b.item.key].tier-items[a.item.key].tier)
-      .filter(d=>{
-        const size=items[d.item.key].size;
-        if(size>free)return false;
-        free-=size;
-        return true;
-      });
+    const wantAid=survival&&!p.raid.bag.some(v=>v.key==='aid');
+    const best=Array.from({length:free+1},()=>({total:0,list:[],aid:false}));
+    for(const d of nearby(s,p)){
+      if(d.droppedBy===p.id)continue;
+      const size=items[d.item.key].size,price=value(d.item);
+      for(let n=free;n>=size;n--){
+        const prev=best[n-size],current=best[n];
+        const aid=prev.aid||!!(wantAid&&d.item.key==='aid'),total=prev.total+price;
+        if(aid!==current.aid?aid:total>current.total)best[n]={total,aid,list:[...prev.list,d]};
+      }
+    }
+    return best[free].list.sort((a,b)=>value(b.item)-value(a.item));
   }
   function notify(g,p,text,all=false){
     Object.assign(g._event('raid',p,p.id),{text,all});
@@ -305,33 +331,33 @@
       if(p.plates>=75)return false;
       p.plates=Math.min(p.plates+35,75);
     }else if(item.key==='ammo'){
-      if(target!=='primary'){
-        // Never redirect a stale ID to another gun, even of the same model.
-        const gun=p.raid.bag.find(v=>v.id===target&&items[v.key].type==='gun');
-        if(!gun)return false;
-        const max=stats(gun).mag;
-        if(gun.rounds>=max)return false;
-        const draw=p.equipped||gun.rounds===0;
-        gun.rounds=Math.min(max,gun.rounds+Math.ceil(max/2));
-        if(gun.id===p.raid.gun)equip(p,gun,draw);
+      const {gun,gain,left}=boxSupply(p,item,target);
+      if(!gain)return false;
+      item.left=left;
+      if(gun){
+        gun.rounds+=gain;
+        if(gun.id===p.raid.gun)equip(p,gun,p.equipped);
       }else{
-        if(p.reserve>=p.capacity)return false;
-        p.reserve=Math.min(p.reserve+2*p.mag,p.capacity);
+        p.reserve+=gain;
         if(!p.ammo&&!p.reload)p.reload=p.reloadMax;
       }
     }else return false;
     return true;
   }
-  function receive(p,item){
+  function receive(p,item,draw=true){
     const gun=carried(p);
     p.raid.bag.push(item);
-    if(items[item.key].type==='gun'&&(!gun||(!gun.rounds&&item.rounds)))equip(p,item);
+    if(items[item.key].type==='gun'&&(!gun||(!gun.rounds&&item.rounds)))equip(p,item,draw);
+  }
+  function backup(p){
+    const guns=p.raid.bag.filter(v=>items[v.key].type==='gun');
+    equip(p,guns.find(v=>v.rounds)||guns[0],false);
   }
   function act(g,p,cmd){
     if(g.mode!=='raid'||!p.raid||p.raid.status!=='live'||!p.hp||!p.connected||
       g.phase!=='playing'||!cmd||typeof cmd!=='object')return;
     if(cmd.action==='takeAll'){
-      const list=quickList(g,p);
+      const list=quickList(g,p,cmd.survival===true);
       if(!list.length)return notify(g,p,'没有可直接收取的物品');
       // Remove in place: other squads hold this same ground array.
       for(const d of list){
@@ -360,7 +386,10 @@
         // packet from silently taking the item that just replaced its target.
         g.raidDrops[i]={id:'d'+ ++g.raidSerial,x:d.x,y:d.y,item:out,droppedBy:p.id};
         bag[j]=item;
-        if(out.id===r.gun)equip(p,def.type==='gun'?item:null,p.equipped||!out.rounds);
+        if(out.id===r.gun){
+          if(def.type==='gun'&&item.rounds)equip(p,item,p.equipped);
+          else backup(p);
+        }
         else if(def.type==='gun'&&(!r.gun||(!p.rounds&&item.rounds)))equip(p,item);
         return notify(g,p,items[out.key].name+' 已换成 '+def.name);
       }
@@ -384,16 +413,17 @@
       const target=cmd.target===undefined?ammoTarget(p):cmd.target;
       if(!consume(g,p,item,target))return notify(g,p,'当前无需补给或目标已变更');
       if(item.key==='ammo'){
-        bag.splice(j,1);
+        if(item.left<1e-8)bag.splice(j,1);
         const gun=bag.find(v=>v.id===target);
-        return notify(g,p,gun?items[gun.key].name+' · '+gun.rounds+' / '+stats(gun).mag+' 发':
-          '职业枪备弹 · '+p.reserve+' / '+p.capacity);
+        const label=gun?items[gun.key].name+' · '+gun.rounds+' / '+stats(gun).mag+' 发':
+          '职业枪备弹 · '+p.reserve+' / '+p.capacity;
+        return notify(g,p,label+(item.left>=1e-8?' · 弹盒余 '+Math.ceil(item.left*100)+'%':' · 用完 1 盒'));
       }
     }else{
-      if(item.id===r.gun)equip(p,null);
       drop(g,p,item,p);
     }
     bag.splice(j,1);
+    if(item.id===r.gun)backup(p);
     notify(g,p,(cmd.action==='use'?'已使用 ':'已放下 ')+def.name);
   }
   function canReceive(q,gun){
@@ -406,12 +436,13 @@
       return false;
     }
     p.raid.bag.splice(p.raid.bag.indexOf(gun),1);
-    receive(q,gun);equip(p,null);
+    receive(q,gun,false);backup(p);
+    notify(g,q,'收到 '+items[gun.key].name+(q.raid.gun===gun.id&&gun.rounds?' · X 或点切枪装备':' · 已存入背包'));
     return true;
   }
   function cache(g,p,box){
     if(g.port&&box.risk){
-      const level=box.airdrop?4:box.risk;
+      const level=box.tier||box.risk;
       const gun=issue(g,box.weapon);
       if(level>=3)gun.mods.push(pick(g,['reflex','scope']));
       if(level>=4)gun.mods.push(pick(g,['brake','suppressor']));
@@ -514,6 +545,6 @@
       ...(droppedBy!==undefined&&g.players.some(p=>p.id===droppedBy)?{droppedBy}:{})}))};
   }
   const api={items,guns,slots,capacity,radius,bleedTime,fresh,normalize,stats,value,refill,used,trade,canJoin,
-    reset,deploy,spawn,nearby,quickList,ammoTarget,canReload,reload,act,canReceive,pass,carried,cache,chest,kill,lose,tick,settle,player,snapshot};
+    reset,deploy,spawn,nearby,quickList,ammoTarget,ammoBox,boxSupply,canReload,reload,act,canReceive,pass,carried,cache,chest,kill,lose,tick,settle,player,snapshot};
   if(node)module.exports=api;else globalThis.Raid=api;
 })();

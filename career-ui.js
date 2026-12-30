@@ -102,7 +102,7 @@
   function results(p){
     const r=p?.run,el=$('runHaul');
     el.hidden=!r;
-    if(r)set(el,'LV.'+two(r.level)+'　+'+r.xp+' XP　开箱 '+r.chests+'　已入库 '+r.banked+' 券'+(r.lost?'　遗失 '+r.lost+' 券':''));
+    if(r)set(el,'LV.'+two(r.level)+'　+'+r.xp+' XP　团队奖励宝箱 '+r.chests+'　补给券到账 '+r.banked+' 张'+(r.lost?'　遗失 '+r.lost+' 券':''));
   }
   window.CareerUI={bind,lobby,show,update,results};
 })();

@@ -92,8 +92,9 @@
     drag=hover=preview=null;
     noticeUntil=scrapUntil=0;
     play.classList.add('researching');
-    lab.hidden=false;
+    lab.hidden=false;lab.scrollTop=0;
     labButton.setAttribute('aria-expanded','true');
+    $('engineers').hidden=mode!=='tech';
     $('techPaths').hidden=mode!=='tech';
     $('buildingPath').hidden=mode!=='route';
     if(mode==='tech'){
@@ -135,8 +136,39 @@
     button.disabled=!allowed||me.buildCd>0;
     set($('labNotice'),state.t<noticeUntil?notice:help);
   }
+  const jobs={batchRepair:'service',batchAmmo:'supply',passRequest:'decline'};
+  for(const [id,op] of Object.entries(jobs))$(id).onclick=()=>{
+    if(capable()&&screenMode==='tech'&&state.camp.core)issue(op,state.camp.core);
+  };
+  $('markDamage').onclick=()=>{
+    if(!capable()||screenMode!=='tech')return;
+    const site=Fortress.workload(state.camp).worst;
+    if(!site)return;
+    close();controls.tap({ping:true,px:site.x,py:site.y});
+  };
+  function renderService(c){
+    const {damaged,empty,worst}=Fortress.workload(c);
+    set($('damageList'),'受损 '+damaged.length+' · 缺弹 '+empty.length+' · 建材 '+c.materials);
+    const mark=$('markDamage');
+    mark.disabled=!worst||me.pingCd>0;
+    set(mark,worst?'标记'+Fortress.specs[worst.type].name:'防线正常');
+    const fix=check('service',c.core||me),refill=check('supply',c.core||me);
+    set($('serviceTime'),c.serviceLeft?'调度 '+c.serviceLeft+'s':!c.core?'先建核心':
+      [fix,refill].find(r=>r.visits?.length&&!r.ok)?.reason||'每批至多 3 座');
+    for(const [id,text,r] of [['batchRepair','抢修',fix],['batchAmmo','补弹',refill]]){
+      $(id).disabled=!r.ok||me.buildCd>0;
+      set($(id),text+(r.cost?' ×'+r.visits.length+' / −'+r.cost:r.reason==='建材不足'?' · 缺料':''));
+    }
+    const j=c.job;
+    $('dayRequest').hidden=!j||c.phase==='night';
+    if(j){
+      $('passRequest').hidden=j.status!=='open';
+      set($('dayRequest').firstElementChild,j.title+' · '+(j.status==='declined'?'已放弃':j.status==='open'?j.task+' → '+j.bonus:'已安排 '+j.bonus));
+    }
+  }
   function renderTech(){
     const c=state.camp;
+    renderService(c);
     set($('labHeading'),'小队科技');
     set($('labBalance'),'研究点 '+c.data);
     for(const button of $('techPaths').querySelectorAll('[data-tech]')){

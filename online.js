@@ -33,7 +33,7 @@
     const cache=new Map();
     return {
       randomInt:(min,max)=>min+Math.floor(Math.random()*(max-min)),
-      randomBytes:n=>({toString:()=>hex(n)}),version:'13.0.0',
+      randomBytes:n=>({toString:()=>hex(n)}),version:'14.0.0',
       profiles:{
         open(key){
           if(typeof key!=='string'||!/^[0-9a-f]{48}$/.test(key))key=hex(24);
@@ -100,7 +100,7 @@
   }
   function load(file){
     return new Promise((ok,fail)=>{
-      const s=document.createElement('script');s.src=file;s.onload=ok;s.onerror=fail;
+      const s=document.createElement('script');s.src=file+'?v=14.0.0';s.onload=ok;s.onerror=fail;
       document.head.append(s);
     });
   }

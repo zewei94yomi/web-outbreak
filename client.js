@@ -4,6 +4,7 @@ const $=id=>document.getElementById(id);
 const many=(query,doIt)=>document.querySelectorAll(query).forEach(doIt);
 const set=(el,text)=>{if(el.textContent!==String(text))el.textContent=text};
 const cloud=window.Outpost;
+const deployment={mission:14,mapWidth:Terrain.W};
 const offline=location.protocol==='file:'||window.PRACTICE===true||cloud.static&&!cloud.online;
 const identity=cloud.online?'outbreak-web-'+cloud.room+'-':'outbreak-';
 const localKey=key=>(key==='career-key'||key==='seat'?identity:'outbreak-')+key;
@@ -15,6 +16,8 @@ $('nickname').value=read('name')||'幸存者'+Math.floor(Math.random()*900+100);
 $('nickname').maxLength=10;
 let me=null,state=null,modal=null,roundEnded=false,practice=null,token='',network=false,ws=null;
 let toastTimer,tipTimer,lastEvent=0,busy=false,recovering=false;
+let reconnectTimer,graceMs=12000;
+let incompatible=false;
 let lobby={count:0,max:4,phase:'lobby',players:[],difficulty:'normal'};
 let staged=false,role=read('role'),difficulty='normal',regroup=false;
 const inviteCode=new URLSearchParams(location.search).get('team');
@@ -23,13 +26,29 @@ let campaign=read('mode');
 let district=Number(read('raid-zone'));
 if(!Number.isInteger(district)||district<1||district>4)district=1;
 let profile=Career.fresh(),profileLoaded=offline,sortie=0;
+function loadProfile(value){
+  profile=Career.normalize(value);
+  if(!Campaign.allowed(profile,sortie))sortie=0;
+  updateLobby();
+}
+const single=offline&&createSoloStore({
+  read:()=>read('career-solo'),write:v=>save('career-solo',v),locks:navigator.locks,
+  conflict(value,changed){
+    if(changed&&!me)loadProfile(value);
+    const text=changed?'已同步其他页面的新进度，请确认配置后重试':'另一个页面正在使用存档，请先在该页返回大厅';
+    if(modal==='raidPanel')RaidUI.message(text,false);
+    else if(modal==='archives')archives.error(text);
+    else toast(text,4400);
+  }
+});
 if(offline){
-  try{profile=Career.normalize(JSON.parse(read('career-solo')))}catch{}
+  profile=Career.normalize(single.parse());
+  addEventListener('storage',e=>{
+    if(!me&&(e.key===null||e.key===localKey('career-solo'))&&single.sync())loadProfile(single.parse());
+  });
 }
 function localReward(p,award){
-  const data=JSON.stringify(p);
-  save('career-solo',data);
-  if(read('career-solo')!==data){
+  if(!single.commit(p)){
     if(award?.raid==='deploy'){
       setTimeout(()=>toast('本机未能保存出战记录，已保留仓库物品，本次轻装出发',4200),100);
       return false;
@@ -52,6 +71,22 @@ applyMotion();
 $('motion').onclick=()=>{motion=!motion;save('motion',motion?'1':'0');applyMotion()};
 const input={mx:0,my:0,ax:0,ay:0,fire:false,assist:true,zone:'body'};
 let zoneChoice='body';
+input.wideAim=read('wide-aim')==='1';
+$('wideAim').checked=input.wideAim;
+$('wideAim').onchange=()=>{
+  input.wideAim=$('wideAim').checked;save('wide-aim',input.wideAim?'1':'0');
+};
+let layout=['classic','right','left'].includes(read('thumb'))?read('thumb'):'classic';
+function applyLayout(){
+  $('play').dataset.thumb=layout;
+  set($('thumbLayout'),'触屏 · '+({classic:'经典',right:'右手轮盘',left:'左手轮盘'})[layout]);
+}
+applyLayout();
+$('thumbLayout').onclick=()=>{
+  clearControls();
+  layout=({classic:'right',right:'left',left:'classic'})[layout];applyLayout();save('thumb',layout);
+  if(layout!=='classic')toast('轻点轮换部位，按住圆钮向内滑选头、胸、腿',3000);
+};
 let muted=read('mute')==='1';
 const audio=window.OutbreakAudio;
 let radio=read('radio')!=='0';
@@ -92,7 +127,14 @@ function toast(text,ms=2400){
   clearTimeout(toastTimer);set($('toast'),text);$('toast').hidden=false;
   toastTimer=setTimeout(()=>$('toast').hidden=true,ms);
 }
+let rosterOffer=false;
 function dialog(id,title){
+  if(rosterOffer&&id!=='teams'){
+    rosterOffer=false;busy=false;
+    if(!me)send({type:'cancelOffer'});
+    $('teams').querySelector('p').textContent='选择要加入的小队，或在首页另建小队。';
+    updateLobby();
+  }
   BuildUI.close();RaidUI.close();
   $('pack').hidden=true;Hud.expand(false);clearControls();
   modal=id;
@@ -161,17 +203,19 @@ const archives=createArchives({
     if(busy||me)return;
     unlock();fx('click');
     if(offline){
-      practice=game;campaign='endless';difficulty=game.difficulty;
-      Career.bind(game,game.players[0].id,profile,localReward);
-      selectRole(game.players[0].role);
-      enter(game.players[0].id,game.phase);
-      receive(game.snapshot());return;
+      return single.run(()=>{
+        practice=game;campaign='endless';difficulty=game.difficulty;
+        Career.bind(game,game.players[0].id,profile,localReward);
+        selectRole(game.players[0].role);
+        enter(game.players[0].id,game.phase);
+        receive(game.snapshot());
+      },true);
     }
     if(!network){archives.error('请等待连接主机');return}
     busy=true;selecting='';updateLobby();
     const name=$('nickname').value.trim();
     if(name)save('name',name);
-    send({type:'load',mission:12,mapWidth:Terrain.W,archive:code,dawn,name,role});
+    send({type:'load',...deployment,archive:code,dawn,name,role});
   },
   saveNow(close){
     if(offline){
@@ -218,15 +262,17 @@ function send(msg){
 RaidUI.bind({
   trade(cmd){
     if(!network||!profileLoaded)return RaidUI.message('请等待主机连接',false);
-    if(!offline)return send({type:'career',action:'trade',cmd});
-    const next=Career.normalize(profile);
-    const result=Raid.trade(next,cmd);
-    if(result.ok){
-      if(localReward(next)===false)return RaidUI.message('浏览器无法保存，交易已撤销',false);
-      Object.assign(profile,next);updateLobby();
-    }
-    RaidUI.message(result.message,result.ok);
-  },tap,toast,sound:type=>soundFrame(()=>fx(type)),clearControls,oldPack:togglePack
+    if(!offline)return send({type:'career',...deployment,action:'trade',cmd});
+    single.run(()=>{
+      const next=Career.normalize(profile);
+      const result=Raid.trade(next,cmd);
+      if(result.ok){
+        if(localReward(next)===false)return RaidUI.message('浏览器无法保存，交易已撤销',false);
+        Object.assign(profile,next);updateLobby();
+      }
+      RaidUI.message(result.message,result.ok);
+    });
+  },tap,toast,read,save,role:()=>role,sound:type=>soundFrame(()=>fx(type)),clearControls:()=>clearControls(true),oldPack:togglePack
 });
 many('[data-arm]',b=>b.onclick=()=>{
   if(!network||!profileLoaded||busy)return toast('等待主机载入仓库');
@@ -245,10 +291,13 @@ CareerUI.bind({
   tap,offline,
   spend(action,item){
     unlock();fx('click');
-    if(!offline)return send({type:'career',action,item});
-    if(Career[action](profile,item)){
-      localReward(profile);updateLobby();fx('ready');
-    }
+    if(!offline)return send({type:'career',...deployment,action,item});
+    single.run(()=>{
+      const next=Career.normalize(profile);
+      if(Career[action](next,item)&&localReward(next)!==false){
+        profile=next;updateLobby();fx('ready');
+      }
+    });
   },
   select(id){
     campaign='survival';save('mode',campaign);sortie=id;
@@ -289,7 +338,7 @@ Object.entries(Game.ROLES).forEach(([key,spec],i)=>{
   button.onclick=()=>{
     unlock();fx('click');
     if(staged&&role!==key)send({type:'role',role:key});
-    else selectRole(key)
+    else {selectRole(key);updateLobby()}
   };
   $('roles').append(button);
 });
@@ -317,9 +366,14 @@ function seatRow(p,vacancy){
     node.append(Dock.portrait(vacancy.role));
     const name=document.createElement('b'),claim=document.createElement('em');
     set(name,vacancy.name+' · '+Game.ROLES[vacancy.role].name+(vacancy.down?'（倒地）':''));
-    set(claim,'接管');
+    const captain=me===lobby.leader;
+    set(claim,captain?'换席':'保留中');
+    node.disabled=!captain;
     node.append(name,claim);
-    node.onclick=()=>send({type:'claim',id:vacancy.id});
+    node.onclick=()=>{
+      if(claim.textContent!=='确认换席')return set(claim,'确认换席');
+      send({type:'claim',id:vacancy.id});
+    };
     return node;
   }
   if(!p){node.classList.add('vacant');set(node,'等待队友');return node}
@@ -329,10 +383,55 @@ function seatRow(p,vacancy){
   set(name,p.name+(p.id===me?' (你)':''));
   set(spec,Game.ROLES[p.role].name+' · '+Game.ROLES[p.role].skill);
   const leader=p.id===lobby.leader;
-  set(status,!p.connected?'掉线':leader?'队长':p.ready?'已准备':'未准备');
+  set(status,!p.connected?'掉线 '+(p.grace??0)+'s':leader?'队长':p.ready?'已准备':'未准备');
   status.classList.toggle('waiting',!p.connected||(!leader&&!p.ready));
   info.append(name,spec);node.append(Dock.portrait(p.role),info,status);
+  if(!p.connected&&lobby.leader===me){
+    const kick=document.createElement('button');
+    kick.type='button';kick.className='dismissSeat';set(kick,'移出');
+    kick.onclick=()=>send({type:'dismiss',id:p.id});
+    node.append(kick);
+  }
   return node;
+}
+function showRoster(msg){
+  rosterOffer=true;
+  dialog('teams',msg.captain?'选择存档席位':'申请归队');
+  set($('teams').querySelector('p'),msg.captain?'未匹配到原角色，请确认要恢复的席位。':'原队员席位已保留。选择席位后等待队长确认，个人档案保持独立。');
+  $('teamList').replaceChildren(...msg.slots.map(slot=>{
+    const button=document.createElement('button'),name=document.createElement('b'),action=document.createElement('span');
+    button.type='button';
+    set(name,slot.name+' · '+Game.ROLES[slot.role].name+(slot.down?'（倒地）':''));
+    set(action,slot.fresh?(msg.captain?'使用空位':'申请空位'):msg.captain?'恢复此角色':'申请替补');
+    button.append(name,action);
+    button.onclick=()=>{
+      for(const b of $('teamList').children)b.disabled=true;
+      send({type:'substitute',id:slot.id});
+    };
+    return button;
+  }));
+}
+function reviewSeat({request,name,slot}){
+  // A late substitute can request a seat mid-fight. Keep movement live.
+  if(!me||$('reviewSeat'))return send({type:'review',request,allow:false});
+  const pane=document.createElement('aside'),description=document.createElement('span');
+  pane.id='reviewSeat';pane.dataset.request=request;
+  set(description,slot.fresh?name+' 申请使用空位 · '+Game.ROLES[slot.role].name:
+    name+' 申请接替 '+slot.name+' · '+Game.ROLES[slot.role].name+(slot.down?'（倒地）':''));
+  pane.append(description);
+  const timer=setTimeout(()=>pane.remove(),45000);
+  for(const allow of [false,true]){
+    const action=document.createElement('button');
+    action.type='button';set(action,allow?(slot.fresh?'允许加入':'允许替补'):'拒绝申请');
+    action.onclick=()=>{clearTimeout(timer);pane.remove();send({type:'review',request,allow})};
+    pane.append(action);
+  }
+  document.body.append(pane);
+}
+function portTime(t){
+  if(!Number.isFinite(t.remaining))return '';
+  const n=t.remaining;
+  return ' · '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0')+(t.closed?' 停止增援':' 后封锁');
 }
 function listTeams(){
   const buttons=(lobby.teams||[]).map(team=>{
@@ -340,7 +439,7 @@ function listTeams(){
     const name=document.createElement('b'),status=document.createElement('span');
     set(name,team.code+' · '+(team.captain||'等待重连'));
     const phase=team.phase==='lobby'?'集结中':['won','lost'].includes(team.phase)?'结算中':team.free?'自由探索':'第 '+team.wave+(['siege','endless'].includes(team.mode)?' 天':' 章');
-    set(status,(Game.MODES[team.mode]?.name||'')+' · '+phase+'　'+team.count+'/4');
+    set(status,(Game.MODES[team.mode]?.name||'')+(team.free&&team.remaining!=null?portTime(team):' · '+phase)+'　'+team.count+'/4');
     button.append(name,status);
     button.setAttribute('aria-pressed',team.code===lobby.code);
     button.onclick=()=>{
@@ -358,10 +457,10 @@ $('net').onclick=()=>{if(!offline&&!me){listTeams();dialog('teams','局域网小
 function updateLobby(){
   const classic=lobby.classic;
   $('net').classList.toggle('off',!network);
-  if(modal==='teams')listTeams();
+  if(modal==='teams'&&!rosterOffer)listTeams();
   $('net').disabled=offline||staged||!network||busy||!!selecting||!!classic;
   $('archivesHome').disabled=!network||staged||busy;
-  set($('status'),offline?'单人行动':!network?'正在连接…':classic?'旧版主机':selecting?'切换小队…':lobby.code?'小队 '+lobby.code:cloud.online?'港区在线':'局域网在线');
+  set($('status'),offline?'单人行动':incompatible?'版本不符':!network?'正在连接…':classic?'旧版主机':selecting?'切换小队…':lobby.code?'小队 '+lobby.code:cloud.online?'港区在线':'局域网在线');
   set($('count'),offline||!network?'':lobby.count+'/'+lobby.max+(staged||classic?'':' ▾'));
   set($('teamHeading'),lobby.code?'小队 '+lobby.code:'小队集结');
   const full=lobby.count>=lobby.max,playing=['playing','break'].includes(lobby.phase);
@@ -371,7 +470,7 @@ function updateLobby(){
   const loadable=network&&profileLoaded&&!busy;
   RaidUI.lobby(profile,{ready:loadable&&(!me||staged&&!lobby.restoring)});
   Dock.lobby(profile,selected,staged?lobby.sortie:selected==='raid'?district:sortie,
-    {staged,canSelect:!staged||leader&&!lobby.restoring,ready:loadable,offline});
+    {staged,role:staged?squad.find(q=>q.id===me)?.role||role:role,canSelect:!staged||leader&&!lobby.restoring,ready:loadable,offline});
   CareerUI.lobby(profile,{id:staged&&selected==='survival'?lobby.sortie||0:sortie,survival:selected==='survival',
     lead:!staged||leader,restoring:staged&&lobby.restoring,ready:network&&profileLoaded&&!busy});
   many('[data-mode]',button=>{
@@ -397,15 +496,20 @@ function updateLobby(){
     set($('tagline'),Game.MODES[lobby.mode]?.name+' · '+(lobby.difficulty==='nightmare'?'噩梦':'标准')+' · 小队集结');
     set($('capacity'),squad.length+' / 4');
     $('seats').replaceChildren(...Array.from({length:4},(_,i)=>seatRow(squad.find(p=>p.slot===i),lobby.unclaimed?.find(p=>p.slot===i))));
-    const pending=squad.some(q=>q.connected&&q.id!==me&&!q.ready);
+    const waiting=lobby.waiting??(selected==='raid'&&squad.some(q=>!q.connected));
+    const pending=waiting||squad.some(q=>q.connected&&q.id!==me&&!q.ready);
     $('launch').disabled=!network||(leader&&pending);
-    set($('launch'),leader?pending?'等待队友准备':lobby.restoring?'继续守城':'带队出发':self.ready?'取消准备':'准备就绪');
+    set($('launch'),leader?waiting?'等待重连':pending?'等待队友准备':lobby.restoring?'继续守城':'带队出发':self.ready?'取消准备':'准备就绪');
+    if(waiting){
+      set($('readyNote'),leader?'队员掉线，等候重连或移出掉线席位后出发。':'等待掉线队员归队。');
+      return;
+    }
     if(lobby.restoring){
-      set($('readyNote'),'第 '+lobby.wave+' 天 · 计时暂停'+(lobby.unclaimed?.length?' · 点接管可换席位':' · 保留原装备'));
+      set($('readyNote'),'第 '+lobby.wave+' 天 · 计时暂停'+(lobby.unclaimed?.length?' · 缺席席位已保留，可申请替补':' · 保留原装备'));
       return;
     }
     if(selected==='raid'&&network&&leader&&!pending){
-      set($('readyNote'),'同难度多队同场，撤离只带走圈内队员');return;
+      set($('readyNote'),'同难度多队同场，全队入圈后守住 8 秒撤离');return;
     }
     set($('readyNote'),!network?'连接中断，正在重连…':leader?
       (squad.length===1?'邀请队友扫码加入，也可以独自出发。':pending?'队员准备后即可出发，切换模式或难度需重新准备。':'全员就绪，出发！'):
@@ -415,16 +519,17 @@ function updateLobby(){
   $('quick').hidden=offline||!!(classic&&lobby.count);
   set($('quick'),lobby.count?'另建小队':'快速开局');
   $('quick').disabled=!network||busy||!!selecting||selected==='raid'&&!profileLoaded;
-  $('join').disabled=$('quick').disabled||full||ended||lobby.mode==='raid'&&!profileLoaded;
-  const join=busy?'正在进入':full?'小队已满':ended?'小队结算中':offline?'进入战场':playing?(lobby.mode==='raid'?'带装加入':'加入战斗'):lobby.count?'加入小队':'组建小队';
+  $('join').disabled=$('quick').disabled||full||ended||!!lobby.closed||lobby.mode==='raid'&&!profileLoaded;
+  const join=busy?'正在进入':lobby.closed?'停止增援':full?'小队已满':ended?'小队结算中':offline?'进入战场':playing?(lobby.mode==='raid'?'带装加入':'加入战斗'):lobby.count?'加入小队':'组建小队';
   set($('join').querySelector('span'),join);
   $('join').querySelector('use').setAttribute('href',playing||offline?'#i-arrow':'#i-team');
   const mode=lobby.difficulty==='nightmare'?'噩梦':'标准';
   const teamMode=Game.MODES[lobby.mode]?.name||'';
-  set($('tagline'),classic?'重启主机服务可启用新版玩法':lobby.count&&!ended?
-      teamMode+' · '+mode+(playing?lobby.free?' · 自由探索':' · 第 '+lobby.wave+(['endless','siege'].includes(lobby.mode)?' 天':' 章'):lobby.restoring?' · 续玩集结':' · 集结中'):'第七港区　／　隔离封锁线');
+  set($('tagline'),incompatible?'请房主更新主机，全员刷新网页':classic?'重启主机服务可启用新版玩法':lobby.count&&!ended?
+      teamMode+' · '+mode+(playing?lobby.free?portTime(lobby)||' · 自由探索':' · 第 '+lobby.wave+(['endless','siege'].includes(lobby.mode)?' 天':' 章'):lobby.restoring?' · 续玩集结':' · 集结中'):'第七港区　／　隔离封锁线');
 }
 function enter(id,phase){
+  clearInterval(reconnectTimer);
   const newRun=!me||staged;me=id;busy=false;recovering=false;
   $('toast').hidden=true;
   staged=phase==='lobby';
@@ -440,15 +545,22 @@ function tip(text,duration=3000){
 }
 function beginRound(){
   MissionUI.reset();RaidUI.reset();Dock.reset();Explore.reset();
+  set($('zoneWheel').firstElementChild,'胸');
   zoneChoice=input.zone='body';delete input.zoneTarget;
   Hud.zone(zoneChoice);
   soundFailed=false;
   endFlyby();
   roundEnded=false;lastEvent=0;
   dialog(null);Art.reset();
-  tip(touch?'点左上角切换头、胸、腿 · 按住右侧开火':'WASD 移动 · 按住空格或左键开火 · 1 / 2 / 3 瞄头、胸、腿',3900);
+  tip(touch?(layout==='classic'?'点左上角切换头、胸、腿 · 按住右侧开火':'滑动部位轮盘 · 按住'+(layout==='left'?'左':'右')+'侧开火'):'WASD 移动 · 按住空格或左键开火 · 1 / 2 / 3 瞄头、胸、腿',3900);
 }
 function home(){
+  clearInterval(reconnectTimer);
+  $('reviewSeat')?.remove();
+  if(offline){
+    single.end();
+    if(single.sync())profile=Career.normalize(single.parse());
+  }
   MissionUI.reset();RaidUI.reset();Dock.reset();Explore.reset();
   endFlyby();
   archives.clear();
@@ -506,6 +618,10 @@ function receive(s){
   if(!p)return;
   const end=s.phase==='won'||s.phase==='lost';
   if(!end&&roundEnded)beginRound();
+  if(!state&&s.mode==='raid'&&p.role==='guard'&&p.raid?.gun){
+    const buck=p.weapon==='guard';
+    tip((buck?'霰弹枪近射击飞':'切到重装霰弹枪可近射击飞')+' · '+(touch?'背包里点切枪':'X 切枪'),4100);
+  }
   if(s.phase!=='playing'&&modal==='journal')dismiss();
   if(s.phase==='break'&&state?.phase!=='break'){BuildUI.close();$('pack').hidden=true;Hud.expand(false);clearControls();$('tip').hidden=true;fx('ready')}
   if(!s.chapter&&state?.wave!==s.wave&&s.wave>1)tip(s.classic?'站圈接通电台，回血并刷新技能':Game.WAVES[s.wave-1].tip,3300);
@@ -543,6 +659,7 @@ function receive(s){
       case 'chestDrop':if(e.need>1)tip(e.name+' · 两人靠近协力解锁',2300);break;
       case 'chest':toast(e.name+' · 每人 +'+e.credits+' 券 · '+e.bonus,3000);fx('ready');break;
       case 'buildError':if(e.by===me)tip(e.reason,1350);break;
+      case 'service':toast((e.action==='service'?'抢修':'补弹')+'完成 '+e.count+' 座 · 建材 −'+e.cost,1800);break;
       case 'construct':{
         const name=Fortress.specs[e.kind].name;
         const feedback={upgrade:name+'升至 '+e.level+' 级',reload:'机枪塔已装满',repair:name+'已修复',scrap:'工事已拆除'};
@@ -594,11 +711,11 @@ function receive(s){
       case 'empty':
         if(e.by===me)tip(!p.raid?'特殊弹药已耗尽 · 切回职业武器':
           !p.raid.bag.some(i=>i.key==='ammo')?'携行枪已空 · 搜刮通用弹盒或打开背包换枪':
-          touch?'携行枪已空 · 点左上角弹量补弹并换回':'携行枪已空 · 按 R 用 1 盒弹药补弹并换回',2300);
+          touch?'携行枪已空 · 点弹量指定补弹，再点切枪':'携行枪已空 · 长按 R 指定补弹，再按 X 切回',3000);
         break;
       case 'give':{
         const item=Game.WEAPONS[e.item]?.name||'急救包';
-        if(e.target===me)tip('队友递来了'+item);
+        if(e.target===me&&!(p.raid&&Game.WEAPONS[e.item]))tip('队友递来了'+item);
         if(e.by===me)tip('已转交'+item);
         break;
       }
@@ -637,23 +754,26 @@ function join(quick){
   unlock();fx('click');$('nickname').blur();
   const name=$('nickname').value.trim()||'幸存者';save('name',name);
   if(offline){
-    if(campaign==='endless')archives.startSolo();
-    practice=new Game(Math.random,campaign);practice.difficulty=difficulty;
-    practice.add('local',name,role);
-    Career.bind(practice,'local',profile,localReward);
-    if(campaign==='survival'&&Campaign.allowed(profile,sortie))practice.sortie=sortie;
-    if(campaign==='raid'){practice.sortie=district;practice.freeRaid=true}
-    practice.start();enter('local',practice.phase);receive(practice.snapshot());
+    single.run(()=>{
+      if(campaign==='endless')archives.startSolo();
+      practice=new Game(Math.random,campaign);practice.difficulty=difficulty;
+      practice.add('local',name,role);
+      Career.bind(practice,'local',profile,localReward);
+      if(campaign==='survival'&&Campaign.allowed(profile,sortie))practice.sortie=sortie;
+      if(campaign==='raid'){practice.sortie=district;practice.freeRaid=true}
+      practice.start();enter('local',practice.phase);receive(practice.snapshot());
+    },true);
   }else{
     const create=quick&&!!lobby.count;
     busy=true;updateLobby();
-    send({type:'join',mapWidth:Terrain.W,mission:12,mode:campaign,sortie:campaign==='raid'?district:sortie,name,role,create,code:create?'':lobby.code,wait:create||!quick})
+    send({type:'join',...deployment,mode:campaign,sortie:campaign==='raid'?district:sortie,name,role,create,code:create?'':lobby.code,wait:create||!quick})
   }
 }
 $('enter').onsubmit=e=>{e.preventDefault();join(false)};
 $('quick').onclick=()=>join(true);
 // Keyboard, pointer, and independent left/right touch contacts use the same intent.
 const keys=new Set(),sticks=new Map();
+let reloadTimer;
 let mouse=null,mouseDown=false,attackPointer=null,lastSend=0,lastValue='',lastControls=0;
 function active(){return !!me&&!staged&&!modal&&!roundEnded&&!recovering&&!document.hidden}
 function tap(command){
@@ -670,11 +790,12 @@ function dispatch(force=false,command){
 }
 function syncInput(force=false){
   const move=sticks.get('move'),fire=sticks.get('fire');
-  const held=(a,b)=>keys.has(a)||keys.has(b)?1:0;
+  const fieldOpen=!RaidUI.open()&&state?.phase==='playing'&&!Hud.expanded()&&$('pack').hidden;
+  const held=(a,b)=>fieldOpen&&(keys.has(a)||keys.has(b))?1:0;
   input.mx=move?move.x:held('KeyD','ArrowRight')-held('KeyA','ArrowLeft');
   input.my=move?move.y:held('KeyS','ArrowDown')-held('KeyW','ArrowUp');
   const attack=!!fire||mouseDown||keys.has('Space')||keys.has('KeyF')||attackPointer!==null;
-  const shooting=attack&&!RaidUI.open()&&state?.phase==='playing'&&!Hud.expanded()&&$('pack').hidden;
+  const shooting=attack&&fieldOpen;
   if(input.fire!==shooting)$('attack').setAttribute('aria-pressed',shooting);
   input.fire=shooting;
   input.ax=input.ay=0;
@@ -701,12 +822,17 @@ function resetStick(id){
   const b=$(id);b.classList.remove('active');
   b.querySelector('div').style.transform='';b.style.transform='';sticks.delete(id)
 }
-function clearControls(){
-  mouseDown=false;mouse=null;attackPointer=null;keys.clear();
+function clearControls(keepMovement=false){
+  cancelWheel();
+  if(keepMovement===true&&input.fire)tip('收起面板后重新按住开火',2300);
+  mouseDown=false;mouse=null;attackPointer=null;
+  clearTimeout(reloadTimer);reloadTimer=null;
+  if(keepMovement===true){keys.delete('KeyF');keys.delete('Space')}
+  else keys.clear();
   input.zone=zoneChoice;delete input.zoneTarget;Hud.zone(zoneChoice);
   $('attack').setAttribute('aria-pressed','false');
   resetStick('move');resetStick('fire');
-  input.mx=input.my=input.ax=input.ay=0;input.fire=false;dispatch(true)
+  input.mx=input.my=input.ax=input.ay=0;input.fire=false;dispatch(true,{cancelFire:true})
 }
 function handleStick(e,st){
   let x=e.clientX-st.cx,y=e.clientY-st.cy;
@@ -719,7 +845,7 @@ function handleStick(e,st){
 function findStick(e){for(const st of sticks.values())if(e.pointerId===st.pid)return st}
 const field=$('play');
 field.oncontextmenu=e=>e.preventDefault();
-field.addEventListener('touchmove',e=>{if(!e.target.closest('#raidField'))e.preventDefault()},{passive:false});
+field.addEventListener('touchmove',e=>{if(!e.target.closest('#raidField,#labPanel'))e.preventDefault()},{passive:false});
 // Chording left and right buttons generates only one pointerdown. Mouse
 // events still report both transitions, so marking never interrupts a burst.
 field.addEventListener('mousedown',e=>{
@@ -740,7 +866,7 @@ field.addEventListener('pointerdown',e=>{
   e.preventDefault();unlock();
   try{field.setPointerCapture(e.pointerId)}catch{}
   document.documentElement.classList.add('touch');
-  const id=e.clientX<innerWidth/2?'move':'fire';
+  const id=(e.clientX<innerWidth/2)!==(layout==='left')?'move':'fire';
   if(sticks.has(id))return;
   const b=$(id),rect=b.getBoundingClientRect(),radius=rect.width*.31;
   const px=rect.x+rect.width/2,py=rect.y+rect.height/2;
@@ -770,9 +896,41 @@ function release(e){
 }
 for(const event of ['pointerup','pointercancel','lostpointercapture'])field.addEventListener(event,release);
 const zoneButtons=[...$('aimZones').children];
+const wheel=$('zoneWheel');
+let dragZone=null;
+function cancelWheel(){
+  dragZone=null;
+  wheel.classList.remove('choosing');
+  for(const option of wheel.querySelectorAll('i'))option.classList.remove('chosen');
+}
+wheel.onpointerdown=e=>{
+  if(dragZone||!active()||e.button!==0)return;
+  e.preventDefault();
+  wheel.setPointerCapture(e.pointerId);
+  const r=wheel.getBoundingClientRect();
+  dragZone={pid:e.pointerId,x:r.left+r.width/2,y:r.top+r.height/2,index:-1};
+  wheel.classList.add('choosing');
+};
+wheel.onpointermove=e=>{
+  if(!dragZone||dragZone.pid!==e.pointerId)return;
+  const dx=(e.clientX-dragZone.x)*(layout==='left'?1:-1),dy=e.clientY-dragZone.y;
+  const index=dx<0||Math.hypot(dx,dy)<17?-1:dy<-.46*dx?0:dy>.46*dx?2:1;
+  dragZone.index=index;
+  if(index>=0)dragZone.moved=true;
+  [...wheel.querySelectorAll('i')].forEach((b,i)=>b.classList.toggle('chosen',i===index));
+};
+wheel.onpointerup=e=>{
+  if(dragZone?.pid!==e.pointerId)return;
+  const {index,moved}=dragZone;
+  cancelWheel();
+  if(index>=0)selectZone(zoneButtons[index]);
+  else if(!moved)selectZone(zoneButtons[(zoneButtons.findIndex(b=>b.dataset.zone===zoneChoice)+1)%3]);
+};
+wheel.onpointercancel=wheel.onlostpointercapture=cancelWheel;
 function selectZone(button){
   if(!active()||button.disabled||state?.phase!=='playing'||RaidUI.open()||Hud.expanded()||!$('pack').hidden)return;
   zoneChoice=button.dataset.zone;
+  set($('zoneWheel').firstElementChild,({head:'头',body:'胸',legs:'腿'})[zoneChoice]);
   unlock();syncInput(true);
 }
 for(const button of zoneButtons){
@@ -795,17 +953,21 @@ for(const event of ['pointerup','pointercancel','lostpointercapture'])addEventLi
 });
 for(const id of ['reload','skill','tactic','dash','ping']){
   const button=$(id);
+  const activate=()=>{
+    if(id==='reload'&&state?.mode==='raid'&&RaidUI.chooseAmmo())return;
+    tap({[id]:true});
+  };
   // Trigger a touch ability on contact, even with both sticks already held.
   button.onpointerdown=e=>{
     if(e.pointerType==='mouse'||button.disabled)return;
-    e.preventDefault();tap({[id]:true})
+    e.preventDefault();activate()
   };
-  button.onclick=e=>{if(!e.pointerType||e.pointerType==='mouse')tap({[id]:true})};
+  button.onclick=e=>{if(!e.pointerType||e.pointerType==='mouse')activate()};
 }
 function togglePack(){
   BuildUI.close();
   if(!active()||state?.phase!=='playing')return;
-  clearControls();Hud.expand(false);$('pack').hidden=!$('pack').hidden;
+  clearControls(true);Hud.expand(false);$('pack').hidden=!$('pack').hidden;
 }
 function backpack(){
   if(state?.mode!=='raid'||!$('pack').hidden)return togglePack();
@@ -823,7 +985,7 @@ for(const id of ['search','swap','kit','pass','give','fabricate','support','fort
 function toggleMap(){
   BuildUI.close();
   if(!active()||!state||state.phase!=='playing')return;
-  $('pack').hidden=true;clearControls();Hud.expand(!Hud.expanded(),state,me);
+  $('pack').hidden=true;clearControls(true);Hud.expand(!Hud.expanded(),state,me);
 }
 $('radar').onclick=$('closeMap').onclick=toggleMap;
 $('chart').onclick=e=>{
@@ -849,6 +1011,11 @@ MissionUI.bind({tap,sound:type=>soundFrame(()=>fx(type,true)),replay:id=>{
   unlock();soundFrame(()=>{const error=audio.replay(id);if(error)toast(error)});
 }});
 addEventListener('keydown',e=>{
+  // A physical direction may be pressed or released while a panel masks
+  // movement. F and Space deliberately need a fresh press after closing.
+  if(!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&active()&&state?.phase==='playing'&&
+    (RaidUI.open()||Hud.expanded()||!$('pack').hidden)&&/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)&&
+    !e.target.closest?.('input,select,textarea'))keys.add(e.code);
   if(RaidUI.open()){
     if(!e.repeat&&RaidUI.key(e))e.preventDefault();
     return;
@@ -901,26 +1068,42 @@ addEventListener('keydown',e=>{
   if(!vote&&!actions[e.code]&&!keyNames.includes(e.code))return;
   e.preventDefault();if(e.repeat)return;
   if(vote){tap({vote});return}
+  if(e.code==='KeyR'&&state?.mode==='raid'&&state.players.find(q=>q.id===me)?.raid?.bag.some(v=>v.key==='ammo')){
+    reloadTimer=setTimeout(()=>{
+      reloadTimer=null;
+      if(active()&&!RaidUI.open()&&!Hud.expanded()&&$('pack').hidden)RaidUI.chooseAmmo();
+    },350);
+    return;
+  }
   if(actions[e.code]){tap({[actions[e.code]]:true});return}
   keys.add(e.code);syncInput(true);
 });
-addEventListener('keyup',e=>{if(keys.delete(e.code))syncInput(true)});
+addEventListener('keyup',e=>{
+  if(e.code==='KeyR'&&reloadTimer){
+    clearTimeout(reloadTimer);reloadTimer=null;
+    if(active()&&!RaidUI.open()&&!Hud.expanded()&&$('pack').hidden)tap({reload:true});
+  }
+  if(keys.delete(e.code))syncInput(true);
+});
 addEventListener('blur',clearControls);
 addEventListener('resize',clearControls);
 addEventListener('pagehide',clearControls);
-addEventListener('pagehide',()=>{if(offline&&practice?.mode==='endless')archives.soloSave(practice,true)});
+addEventListener('pagehide',e=>{
+  if(!offline)return;
+  if(practice?.mode==='endless')archives.soloSave(practice,true);
+  if(!e.persisted)single.end();
+});
 let timer,lastPacket=0,openedAt=0;
 function connect(){
   clearTimeout(timer);
   let firstLobby=true;
+  let baseline=null,sequence=0;
   const sock=cloud.online?cloud.socket():new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
   ws=sock;openedAt=performance.now();lastPacket=openedAt;
   sock.onopen=()=>{
     if(sock!==ws)return;
-    profileLoaded=false;
-    send({type:'career',key:read('career-key')});
-    network=true;busy=!!token;updateLobby();
-    if(token){selecting='';send({type:'resume',mapWidth:Terrain.W,mission:12,token})}
+    // Wait for the host's map and rules before sending a profile or seat.
+    profileLoaded=false;network=false;busy=!!token;updateLobby();
   };
   sock.onmessage=e=>{
     if(sock!==ws)return;
@@ -942,6 +1125,19 @@ function connect(){
         break;
       }
       case 'lobby':
+        if(msg.mission!==deployment.mission||msg.mapWidth!==deployment.mapWidth){
+          if(!incompatible){
+            incompatible=true;network=false;busy=false;selecting='';
+            if(me||token)home();else updateLobby();
+            toast('网页与主机版本不一致，请房主更新并重启主机，全员刷新网页',8000);
+          }
+          return;
+        }
+        if(firstLobby){
+          incompatible=false;network=true;busy=!!token;
+          send({type:'career',...deployment,key:read('career-key'),delta:window.attachHost?.wire?1:0});
+          if(token){selecting='';send({type:'resume',...deployment,token})}
+        }
         lobby=msg;
         if(msg.archive&&me)archives.remember(msg.archive);
         lobby.classic=!Array.isArray(msg.teams);
@@ -952,10 +1148,35 @@ function connect(){
         if(me&&!recovering&&staged!==(lobby.phase==='lobby'))enter(me,lobby.phase);
         updateLobby();break;
       case 'joined':
-        if(!busy)break; // The user left while resume was in flight.
+        if(!busy){
+          // A roster request can be cancelled just as approval arrives.
+          if(!me)send({type:'leave'});
+          break;
+        }
+        graceMs=msg.graceMs??12000;
+        baseline=null;sequence=0;
         token=msg.token;save('seat',token,true);
         enter(msg.id,msg.phase);updateLobby();break;
-      case 'state':if(me)receive(Game.normalizeSnapshot(msg.state));break;
+      case 'roster':showRoster(msg);break;
+      case 'requested':set($('teams').querySelector('p'),'已申请替补，等待队长确认。关闭此窗口可撤回。');break;
+      case 'review':reviewSeat(msg);break;
+      case 'reviewClosed':if($('reviewSeat')?.dataset.request===msg.request)$('reviewSeat').remove();break;
+      case 'state':
+        if(me){
+          baseline=msg.state;sequence=msg.seq;
+          receive(Game.normalizeSnapshot(baseline));
+        }
+        break;
+      case 'delta':
+        if(!me)break;
+        if(!baseline||msg.seq!==sequence+1){
+          if(baseline)send({type:'sync'});
+          baseline=null;break;
+        }
+        try{baseline=window.attachHost.wire.patch(baseline,msg.d)}
+        catch{baseline=null;send({type:'sync'});break}
+        sequence=msg.seq;
+        receive(Game.normalizeSnapshot(baseline));break;
       case 'claimed':if(staged)me=msg.id;break;
       case 'recent':if(!me)archives.hostList(msg.list);break;
       case 'saved':archives.saved(msg.meta,msg.notify);break;
@@ -965,6 +1186,7 @@ function connect(){
         home();toast('全队已保存 · 下次从「继续存档」归队',4400);break;
       case 'saveError':archives.error(msg.message);break;
       case 'error':
+        if(rosterOffer)dismiss();
         if(msg.code==='expired')home();
         if(msg.code==='missing')selecting='';
         busy=false;updateLobby();
@@ -974,9 +1196,20 @@ function connect(){
   };
   sock.onclose=e=>{
     if(sock!==ws)return;
+    if(rosterOffer)dismiss();
+    $('reviewSeat')?.remove();
     network=false;busy=false;audio.stop();clearControls();updateLobby();
     if(e.code===4001){home();toast('其他页面已接管这个席位')}
-    if(me){recovering=true;toast('连接中断，正在重连…',24000)}
+    if(me&&!recovering){
+      recovering=true;
+      const until=performance.now()+graceMs;
+      const countdown=()=>{
+        const left=Math.ceil((until-performance.now())/1000);
+        if(left>0)toast('正在重连 · 席位保留约 '+left+' 秒',1500);
+        else{clearInterval(reconnectTimer);toast('等待主机确认席位…',10000)}
+      };
+      countdown();reconnectTimer=setInterval(countdown,1000);
+    }
     timer=setTimeout(connect,800)
   };
   sock.onerror=()=>sock.close();

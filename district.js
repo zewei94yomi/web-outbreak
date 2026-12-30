@@ -249,13 +249,17 @@ globalThis.buildDistrict=function(T,scene,low,{texture,noise,pool,glow,smoke}){
       g.strokeStyle='#e3d0a895';g.lineWidth=2;g.strokeRect(L-7,N-7,w+14,h+14);
       if(b.kind!=='warehouse')hazard(L,S+4,Math.min(w,105),11);
       if(b.kind==='warehouse'){
-        const half=Terrain.roomAt(x,z).door.width/2;
-        pool(g,x,S+12,123,'#1be6ca81');
-        hazard(L,S+4,w/2-half,11);hazard(x+half,S+4,w/2-half,11);
+        const {door,west}=Terrain.roomAt(x,z),half=door.width/2,bay=door.x;
+        pool(g,bay,S+12,123,'#1be6ca81');
+        hazard(L,S+4,bay-L-half,11);hazard(bay+half,S+4,R-bay-half,11);
+        if(west){
+          pool(g,L-6,z,95,'#59ffd993');
+          for(const s of [-1,1])for(const n of [20,36,52])line(L-n,z,L-n-10,z+s*20,'#9effe5d0',5);
+        }
         for(const s of [-1,1]){
-          const u=x+half*s;
+          const u=bay+half*s;
           line(u,S+5,u,S+66,'#7cffdfbb',4);
-          for(const n of [18,33,48])line(x,S+n,x+s*20,S+n+9,'#9effe5ce',6)
+          for(const n of [18,33,48])line(bay,S+n,bay+s*20,S+n+9,'#9effe5ce',6)
         }
         for(const u of [L+8,R-8])line(u,S+7,u,S+58,'#fff1bf68',3);
         pool(g,L-9,S+28,58,'#350f17a2');
@@ -592,11 +596,20 @@ globalThis.buildDistrict=function(T,scene,low,{texture,noise,pool,glow,smoke}){
     }
     for(const s of [-1,1]){
       const q=x+s*(w/2-wall/2),u=x+s*(w/2-side/2);
-      box(x+s*gap,y+1,z,2,.6,d-wall,amber);
-      box(x+s*(w/2+gap)/2,y+6,S-wall/2,w/2-gap,12,wall,ink);
-      box(x+s*(w/2+gap)/2,y+13,S-wall/2,w/2-gap,2,wall,amber);
-      box(x+s*(gap+3),y+17,S-4,6,34,8,edge);
-      box(x+s*(gap+3),y+35,S-4,5,3,6,cool);
+      const jamb=door.x+s*gap,end=s<0?L:R,span=Math.abs(jamb-end);
+      box(jamb,y+1,z,2,.6,d-wall,amber);
+      box((jamb+end)/2,y+6,S-wall/2,span,12,wall,ink);
+      box((jamb+end)/2,y+13,S-wall/2,span,2,wall,amber);
+      box(jamb+s*3,y+17,S-4,6,34,8,edge);
+      box(jamb+s*3,y+35,S-4,5,3,6,cool);
+      if(s<0&&room.west){
+        const len=(d-room.west.width)/2;
+        for(const sign of [-1,1]){
+          box(u,y+12,z+sign*(d-len)/2,side,24,len,steel);
+          box(u,y+25,z+sign*(d-len)/2,side,2,len,cool);
+        }
+        continue;
+      }
       box(q,y+12,z,wall,24,d,steel);
       box(q,y+25,z,wall,2,d,hue);
       // Wall-mounted shelving and staggered stacks of supplies.
@@ -644,33 +657,67 @@ globalThis.buildDistrict=function(T,scene,low,{texture,noise,pool,glow,smoke}){
     }
     box(x,y+50,N+wall+3,59,4,6,cool);
     lamp(x,y+48,N+wall+8,0x68dfff,107).inside=true;
-    box(x,y+1,z-18,65,1,49,ink);
-    box(x,y+2,z-18,59,1,43,steel);
-    for(const q of [-27,27])box(x+q,y+2.6,z-18,3,1,41,amber);
+    if(room.divider){
+      const {top,bottom}=room.divider,v=(top+bottom)/2;
+      box(x,y+17,v,14,34,bottom-top,white);
+      box(x,y+35,v,14,3,bottom-top,cool);
+      box(x,y+19,bottom+1,12,3,2,alert);
+      box(x,y+19,bottom+1,3,12,2,alert);
+      // Folded stretcher with rails under the west ward's windows.
+      box(x-61,y+11,N+17,58,6,13,0xcad3bb);
+      box(x-80,y+16,N+17,14,6,12,white);
+      for(const q of [-1,1])box(x-61+q*23,y+5,N+17,3,10,11,steel);
+    }
+    if(id===5){
+      box(R+1,y+19,z,6,32,25,steel);
+      box(R+4,y+20,z,3,22,18,amber);
+      box(R+7,y+22,z,3,14,4,ink);
+      box(R+9,y+26,z,2,4,13,alert);
+    }
+    if(room.ladder){
+      const u=room.ladder.inside.x;
+      ladder(u,y+1,N-3,62);
+      for(const q of [-10,10])box(u+q,y+62,N+7,3,4,24,amber);
+      ladder(u,y+1,N+wall+4,61);
+    }
+    const {x:cx,y:cz}=room.cache;
+    box(cx,y+1,cz,65,1,49,ink);
+    box(cx,y+2,cz,59,1,43,steel);
+    for(const q of [-27,27])box(cx+q,y+2.6,cz,3,1,41,amber);
     return finish('Workshop '+id);
   }
   function warehouse(x,y,z,w,h,d,i,room){
     const top=y+h,L=x-w/2,R=x+w/2,N=z-d/2,S=z+d/2;
     const body=i%3===0?0x59666c:i%3===1?0x674f42:0x4a656e;
     const accent=i%2?0x3b8e94:0xb95936;
-    const gap=room.door.width/2,span=w/2-gap,wall=room.wall;
+    const gap=room.door.width/2,bay=room.door.x,wall=room.wall;
     box(x,y+h/2,N+wall/2,w,h,wall,body);
     box(x,top-13,S-3,w+1,16,10,accent);
     for(const side of [-1,1]){
-      box(x+side*(w/2-wall/2),y+h/2,z,wall,h,d+1,body);
-      for(let n=N+12;n<S;n+=19)box(x+side*w/2,y+h*.48,n,3,h*.92,3,steel);
-      box(x+side*(w/2-span/2),y+h*.48,S-wall/2,span,h*.96,wall,body);
-      for(let u=gap+4;u<w/2;u+=12)box(x+side*u,y+h*.46,S,3,h*.9,3,steel);
+      const end=x+side*w/2,span=Math.abs(end-bay)-gap;
+      if(side<0&&room.west){
+        const len=(d-room.west.width)/2;
+        for(const sign of [-1,1]){
+          box(L+wall/2,y+h/2,z+sign*(d-len)/2,wall,h,len,body);
+          box(L,y+31,z+sign*(room.west.width/2+4),5,62,5,cool);
+        }
+        box(L+wall/2,y+(h+64)/2,z,wall,h-64,room.west.width,body);
+      }else{
+        box(x+side*(w/2-wall/2),y+h/2,z,wall,h,d+1,body);
+        for(let n=N+12;n<S;n+=19)box(end,y+h*.48,n,3,h*.92,3,steel);
+      }
+      box(end-side*span/2,y+h*.48,S-wall/2,span,h*.96,wall,body);
+      for(let u=4;u<span;u+=12)box(bay+side*(gap+u),y+h*.46,S,3,h*.9,3,steel);
       for(let j=0;j<4;j++)box(x+side*(w/2-17),y+4+j*7,S+3,19,5,2,j%2?amber:ink,0,0,.24)
-      const u=x+side*(gap+4);
+      const u=bay+side*(gap+4);
       box(u,y+32,S+2,8,64,7,ink);
       box(u,y+34,S+6,4,52,3,cool);
       box(u,y+5,S+6,10,11,6,amber);
       lamp(u,y+34,S+11,0x46ffc9,65)
     }
-    box(x,y+63,S+1,2*gap+18,8,13,edge);
-    box(x,y+63,S+8,2*gap+6,3,3,cool);
-    for(let j=68;j<h-6;j+=5)box(x,y+j,S-7,2*gap,4,8,lightSteel);
+    box(bay,y+63,S+1,2*gap+18,8,13,edge);
+    box(bay,y+63,S+8,2*gap+6,3,3,cool);
+    for(let j=68;j<h-6;j+=5)box(bay,y+j,S-7,2*gap,4,8,lightSteel);
     ladder(R-15,y+4,S+5,h-4);
     box(x,top-5,z,w+3,5,d+4,edge);
     box(x,top-2,z,w,3,d,i%2?0x597986:0x7e8784);
@@ -693,6 +740,11 @@ globalThis.buildDistrict=function(T,scene,low,{texture,noise,pool,glow,smoke}){
     }
     box(L+52,top+2,N+30,74,3,36,steel);
     serial(L+52,top+4,N+30,String(room.id).padStart(2,'0'),white,13);
+    if(room.west){
+      box(L+53,top+3,z+11,48,3,48,white);
+      box(L+53,top+5,z+11,38,2,12,alert);
+      box(L+53,top+5,z+11,12,2,38,alert);
+    }
     vents(L+30,top,S-27,3);
     for(let n=0;n<2;n++)beam(R-25+n*8,top+4,N+16,R-25+n*8,top+4,S-13,4,n?amber:steel);
     box(R-20,top+7,S-18,21,12,22,steel);
@@ -1345,15 +1397,16 @@ globalThis.buildDistrict=function(T,scene,low,{texture,noise,pool,glow,smoke}){
         if(b.room&&p.x>=left&&p.x<=right&&p.z>=north&&p.z<=south){
           b.openUntil=now+300;continue;
         }
-        if(b.room&&p.z>=south&&Math.abs(p.x-b.x)<=b.room.door.width/2)continue;
+        if(b.room&&p.z>=south&&Math.abs(p.x-b.room.door.x)<=b.room.door.width/2)continue;
         if(intersects(p,left,right,north,south,b.top)){
           b.until=now+150;
           if(p.defender)b.clearUntil=now+150;
         }
       }
       if(b.room){
-        if(s.players.some(p=>p.connected!==false&&Math.abs(p.x-b.x)<=b.room.door.width/2+58&&
-          p.y>=south&&p.y<=south+126))b.openUntil=now+300;
+        if(s.players.some(p=>p.connected!==false&&(
+          Math.abs(p.x-b.room.door.x)<=b.room.door.width/2+58&&p.y>=south&&p.y<=south+126||
+          b.room.west&&Math.abs(p.y-b.z)<100&&p.x>=left-126&&p.x<=left)))b.openUntil=now+300;
         b.mesh.visible=now>=b.openUntil;
         // The cutaway already clears the sightline to our operator.
         // Enemies outside the rear wall must not fade the entire interior.

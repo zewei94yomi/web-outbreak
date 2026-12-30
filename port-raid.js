@@ -11,12 +11,17 @@
   const active=p=>p.connected&&p.hp>0;
   const distance=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
   const near=(p,q)=>active(p)&&distance(p,q)<=q.r&&T.clear(p,q);
+  // Entering the circle confirms a proposal. A recoverable casualty (or
+  // reconnecting seat) still owns a live pack and cannot be written off.
+  function roster(g){
+    return g.players.filter(p=>p.connected&&(p.hp>0||p.raid?.status==='live'&&p.raid.bleed>0));
+  }
   const pick=(g,list)=>list[Math.min(list.length-1,Math.floor(g.random()*list.length))];
   const zones=[
     ['西哨仓群','急救 · 卡宾枪'],
     ['干船坞','霰弹枪 · 瞄具'],
-    ['高压电站','机枪 · 战术配件'],
-    ['燃油禁区','磁轨枪 · 贵重品']
+    ['高压电站','机枪 · 轮换军械箱'],
+    ['燃油禁区','战术配件 · 轮换军械箱']
   ].map(([name,loot],i)=>({id:i+1,name,risk:i+1,loot,x:i>=2?T.W/2:0,y:i%2?T.H/2:0,w:T.W/2,h:T.H/2}));
   const exits=[
     ['北岸索降',2000,170],['南岸快艇',2000,2370],['东岸货梯',3800,1275]
@@ -46,11 +51,17 @@
   }
   function stock(g,box,airdrop=false){
     const risk=box.risk=riskAt(box);
-    const level=airdrop?4:risk;
+    // Grade follows the manifest, not the danger colour. Only one premium
+    // shipment per sector. A returned air drop has its own public deadline.
+    const level=box.tier=airdrop||box.sealed?4:
+      risk<3?risk:g.random()<(risk===3?.24:.55)?3:2;
     const weapons=[null,['lynx'],['nova','nova','lynx'],['saw','saw','nova'],['rail','frag']];
     box.weapon=pick(g,weapons[level]);box.rounds=Raid.guns[box.weapon].mag;
     box.stock=pick(g,level===1?['med','med','ammo']:['ammo','med','scrap']);
-    box.alarm=level>=4||(level===3&&g.random()<.6);
+    if(box.room===3)box.stock='med';
+    box.alarm=level>=3||box.room===5||risk===4;
+    box.sealed=!airdrop&&!!box.sealed;
+    box.powerUntil=0;
     box.airdrop=airdrop;box.opened=false;
     g.alarmed.delete(box.room);
   }
@@ -64,6 +75,7 @@
     g.station={kind:'roam',label:'自由搜撤',tip:'自由探索 · 任选撤离点呼叫接应',
       x:boss.x,y:boss.y,r:boss.r,serial:++g.serial,deadline:limit,limit,
       done:false,split:false,crew:0,progress:0,nodeProgress:0,aux:null,carrier:null};
+    for(const risk of [3,4])pick(g,g.loot.filter(b=>riskAt(b)===risk)).sealed=true;
     for(const box of g.loot)stock(g,box);
     // Keep the same short formation as the start screen, away from the nest.
     for(const p of g.players){
@@ -77,6 +89,7 @@
     g.sortie=g.port.boss.id;
     g.deadline=g.station.deadline=Math.max(0,limit-g.t);
     g.exitCall=null;g.wonBoss=false;g.patrolAt=g.t+1;
+    g.tracedExits=new Map();
     g.entryTime=g.t;
     g.relayed=g.serial;
     g.purifiedUntil=0;
@@ -101,11 +114,51 @@
       s.progress=s.nodeProgress=0;
     }
   }
+  function readyAt(g,e){
+    return Math.max(e.ready,g.tracedExits.get(e.id)||0);
+  }
+  function switchHeld(s,p,box){
+    if(!box.alarm)return false;
+    if(box.powerUntil>s.t||box.unpowered)return true;
+    const pad=T.rooms[box.room-1].panel;
+    return s.players.some(q=>q.id!==p.id&&!q.reconnecting&&near(q,pad));
+  }
+  function fixture(s,p){
+    const motor=T.rooms[4],crate=s.loot[4],dock=T.rooms[11],ladder=dock.ladder;
+    if(crate&&!crate.opened&&!crate.unpowered&&!(crate.powerUntil>s.t)&&near(p,motor.panel))
+      return {id:'switch',fixture:'切断机务仓电源'};
+    if(near(p,ladder.inside))return {id:'lower',fixture:'放下外梯并翻出'};
+    if((s.port.ladderUntil>s.t||s.port.ladder>0)&&near(p,ladder.outside))
+      return {id:'climb',fixture:'攀入船坞库'};
+    return null;
+  }
+  function operate(g,p,id){
+    if(id==='switch'){
+      g.loot[4].powerUntil=g.t+15;
+      alert(g,p,'机务仓断电 15 秒 · 可从南门潜入');
+    }else{
+      const ladder=T.rooms[11].ladder;
+      if(id==='lower'){
+        g.port.ladderUntil=g.t+30;
+        alert(g,p,'外梯已放下 30 秒 · 所有小队均可从北侧攀入');
+      }
+      const to=id==='lower'?ladder.outside:ladder.inside;
+      p.x=to.x;p.y=to.y;
+    }
+  }
+  function trace(g,box){
+    const nearest=g.port.exits.slice().sort((a,b)=>distance(a,box)-distance(b,box))[0];
+    // This squad tripped the beacon. Never lock another team's getaway.
+    g.tracedExits.set(nearest.id,g.t+24);
+    if(g.exitCall?.id===nearest.id)g.exitCall=null;
+    alert(g,box,'军械箱警报 · '+nearest.name+' 暂停接应 24 秒，可换撤离点');
+    for(const q of rivals(g))alert(q,box,T.rooms[box.room-1].name+' · 截获敌队撬箱信号');
+  }
   function extract(g,p,id){
     const exit=g.port.exits.find(e=>String(e.id)===id);
-    if(!exit||!near(p,exit)||exit.ready>g.t||g.deadline<=0||g.exitCall)return;
+    if(!exit||!near(p,exit)||readyAt(g,exit)>g.t||g.deadline<=0||g.exitCall)return;
     g.exitCall={id:exit.id,progress:0};
-    alert(g,exit,exit.name+' · 信号已发出，守住接应圈 8 秒');
+    alert(g,exit,exit.name+' · 全体生还者入圈，守住 8 秒');
     for(const other of rivals(g))alert(other,exit,exit.name+' 收到敌队撤离信号');
   }
   function departure(g,dt,peers){
@@ -113,13 +166,18 @@
     if(!call)return;
     const e=g.port.exits[call.id-1];
     const crew=g.players.filter(p=>near(p,e)).length;
-    if(!crew||e.ready>g.t||g.deadline<=0){
+    if(!crew||readyAt(g,e)>g.t||g.deadline<=0){
       g.exitCall=null;
       if(crew===0)alert(g,e,'队伍离开接应圈，撤离已取消');
       return;
     }
     if(peers.some(q=>q.players.some(p=>near(p,e)))){
       if(call.progress>0)alert(g,e,'敌队进入接应圈 · 清场后重新倒数');
+      call.progress=0;
+      return;
+    }
+    if(crew<roster(g).length){
+      if(call.progress>0)alert(g,e,'有队员离圈或倒地 · 全员归队后重新倒数');
       call.progress=0;
       return;
     }
@@ -254,24 +312,27 @@
   }
   function snapshot(g){
     const port=g.port,others=rivals(g),call=g.exitCall;
-    const signal=port.signal;
+    const signal=port.signal,team=roster(g);
     return {
       left:Math.max(0,Math.ceil(limit-g.t)),squads:1+others.length,
       zones:zones.map(z=>({...z})),boss:{...port.boss},wonBoss:!!g.wonBoss,
       signal:signal&&{room:signal.room,name:signal.name,x:signal.x,y:signal.y,left:Math.ceil(signal.until-g.t)},
       exitId:call?.id??null,
-      exits:port.exits.map(({id,name,x,y,r,ready})=>{
-        const here={x,y,r};
+      ladder:Math.max(0,Math.ceil((port.ladderUntil||0)-g.t)),
+      exits:port.exits.map(here=>{
+        const {id,name,x,y,r}=here;
         const calling=call?.id===id;
         const contested=others.some(q=>q.players.some(p=>near(p,here)));
-        const progress=calling&&!contested?call.progress:0;
-        return {id,name,x,y,r,crew:g.players.filter(p=>near(p,here)).length,
-          need:g.players.filter(active).length,calling,contested,
+        const crew=team.filter(p=>near(p,here)).length;
+        const progress=calling&&!contested&&crew===team.length?call.progress:0;
+        return {id,name,x,y,r,crew,
+          need:team.length,calling,contested,
           active:others.some(q=>q.exitCall?.id===id),
-          cooldown:Math.max(0,Math.ceil(ready-g.t)),progress,eta:Math.ceil((1-progress)*boarding)};
+          tracked:(g.tracedExits.get(id)||0)>g.t,
+          cooldown:Math.max(0,Math.ceil(readyAt(g,here)-g.t)),progress,eta:Math.ceil((1-progress)*boarding)};
       })
     };
   }
-  const api={limit,zones,exits,riskAt,begin,link,tick,snapshot,extract};
+  const api={limit,zones,exits,riskAt,begin,link,tick,snapshot,extract,switchHeld,fixture,operate,trace};
   if(node)module.exports=api;else globalThis.PortRaid=api;
 })();

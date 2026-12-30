@@ -6,21 +6,21 @@
 <meta name="theme-color" content="#111411">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>尸潮突围 · OUTBREAK</title>
-<link rel="icon" href="favicon.ico" sizes="any">
-<link rel="icon" type="image/png" sizes="16x16" href="ui/favicon-16.png">
-<link rel="icon" type="image/png" sizes="32x32" href="ui/favicon-32.png">
-<link rel="icon" type="image/png" sizes="64x64" href="ui/favicon-64.png">
-<link rel="apple-touch-icon" sizes="180x180" href="ui/favicon-180.png">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="archives.css">
-<link rel="stylesheet" href="missions.css">
-<link rel="stylesheet" href="career.css">
-<link rel="stylesheet" href="command.css">
-<link rel="stylesheet" href="raid.css">
-<link rel="stylesheet" href="explore.css">
-<link rel="stylesheet" href="online.css">
-<link rel="stylesheet" href="lineup.css">
-<link rel="stylesheet" href="targeting.css">
+<link rel="icon" href="favicon.ico?v=14.0.0" sizes="any">
+<link rel="icon" type="image/png" sizes="16x16" href="ui/favicon-16.png?v=14.0.0">
+<link rel="icon" type="image/png" sizes="32x32" href="ui/favicon-32.png?v=14.0.0">
+<link rel="icon" type="image/png" sizes="64x64" href="ui/favicon-64.png?v=14.0.0">
+<link rel="apple-touch-icon" sizes="180x180" href="ui/favicon-180.png?v=14.0.0">
+<link rel="stylesheet" href="style.css?v=14.0.0">
+<link rel="stylesheet" href="archives.css?v=14.0.0">
+<link rel="stylesheet" href="missions.css?v=14.0.0">
+<link rel="stylesheet" href="career.css?v=14.0.0">
+<link rel="stylesheet" href="command.css?v=14.0.0">
+<link rel="stylesheet" href="raid.css?v=14.0.0">
+<link rel="stylesheet" href="explore.css?v=14.0.0">
+<link rel="stylesheet" href="online.css?v=14.0.0">
+<link rel="stylesheet" href="lineup.css?v=14.0.0">
+<link rel="stylesheet" href="targeting.css?v=14.0.0">
 </head>
 <body>
 <svg aria-hidden="true" class="sheet" xmlns="http://www.w3.org/2000/svg">
@@ -119,7 +119,7 @@
 </svg>
 <canvas id="stage" aria-hidden="true"></canvas>
 <main id="home">
-  <img id="quay" src="ui/quay.png" alt="" fetchpriority="high">
+  <img id="quay" src="ui/quay.png?v=14.0.0" alt="" fetchpriority="high">
   <div class="backdrop"></div><div id="embers" aria-hidden="true"></div>
   <header>
     <div id="insignia" aria-label="第七港区">
@@ -241,6 +241,9 @@
 <section id="play" hidden>
   <canvas id="world"></canvas><canvas id="marks" aria-hidden="true"></canvas>
   <div id="touch">
+    <button id="zoneWheel" aria-label="滑动选择瞄准部位，轻触轮换" type="button">
+      <strong>胸</strong><i>头</i><i>胸</i><i>腿</i>
+    </button>
     <div class="stick" id="move"><b></b><div></div></div>
     <div class="stick" id="fire"><b></b><div><svg class="icon"><use href="#i-aim"/></svg></div></div>
   </div>
@@ -263,13 +266,13 @@
         </span>
       </button>
       <div id="aimZones" role="group" aria-label="选择感染者瞄准部位">
-        <button data-zone="head" title="瞄准头部 · 高伤，开火间隔加长 (1)" aria-label="瞄准头部" aria-pressed="false">
+        <button data-zone="head" title="瞄准头部 · 停步稳定后高伤，开火间隔加长 (1)" aria-label="瞄准头部" aria-pressed="false">
           <svg viewBox="0 0 16 24" aria-hidden="true"><circle cx="8" cy="4" r="3"/><path d="M2 9l3-2h6l3 2-2 6H4zM4 16h8v6H9l-1-4-1 4H4z"/></svg>头<kbd>1</kbd>
         </button>
         <button data-zone="body" title="瞄准胸部 · 持续压制 (2)" aria-label="瞄准胸部" aria-pressed="true">
           <svg viewBox="0 0 16 24" aria-hidden="true"><path d="M2 9l3-2h6l3 2-2 6H4z"/><path d="M5 4a3 3 0 1 1 6 0 3 3 0 1 1-6 0M4 16h8v6H9l-1-4-1 4H4z"/></svg>胸<kbd>2</kbd>
         </button>
-        <button data-zone="legs" title="瞄准腿部 · 击倒后迫使感染者爬行 (3)" aria-label="瞄准腿部" aria-pressed="false">
+        <button data-zone="legs" title="瞄准腿部 · 击倒迫使爬行，连续击倒后敌人短暂抵抗 (3)" aria-label="瞄准腿部" aria-pressed="false">
           <svg viewBox="0 0 16 24" aria-hidden="true"><path d="M4 16h8v6H9l-1-4-1 4H4z"/><path d="M5 4a3 3 0 1 1 6 0 3 3 0 1 1-6 0M2 9l3-2h6l3 2-2 6H4z"/></svg>腿<kbd>3</kbd>
         </button>
       </div>
@@ -379,6 +382,11 @@
         <svg class="icon"><use href="#i-dna"/></svg>
         <b></b><i></i><span></span>
       </div>
+      <section id="engineers" hidden>
+        <div><strong id="damageList"></strong><span id="serviceTime"></span></div>
+        <div><button id="markDamage">标记险情</button><button id="batchRepair"></button><button id="batchAmmo"></button></div>
+        <div id="dayRequest" hidden><span></span><button id="passRequest">放弃委托</button></div>
+      </section>
       <div id="techPaths" aria-label="小队共享科技"></div>
       <div id="buildingPath" hidden>
         <div id="gradePath"></div>
@@ -430,16 +438,20 @@
     <div id="guide" hidden>
       <p class="goal">搜救、车队要赶在倒计时结束前推进。围城要白天建设、夜里守住核心。</p>
       <dl>
-        <dt>搜打撤</dt><dd>在仓库选择带入物品，附加瞄具、枪口、弹匣，或在交易站买卖。出战时立即移出仓库。没带枪也有职业武器。进仓按 C 搜索，B / I 打开背包。</dd>
-        <dt>拾取</dt><dd>点附近物资或按 L 拾取，点序号、在物资条上滚动或按 [ ] 切换目标。K 优先收取放得下的高价值物资，跳过自己放下的物品。装不下时可选一件物品交换。</dd>
-        <dt>整理</dt><dd>在背包里点放下，或右键物品、选中后按 Delete。每次只放一件。每把枪独立保存弹数和配件。点弹药盒可指定补给哪把枪，给携行枪补半匣或给职业枪补两匣备弹。</dd>
+        <dt>搜打撤</dt><dd>仓库可改枪、买卖和调整背包。点出战背包旁「首发」切换职业枪或携行枪。出战时立即移出仓库。没带枪也有职业武器。进仓按 C 搜索，B / I 打开背包。</dd>
+        <dt>拾取</dt><dd>点附近物资或按 L 拾取，点序号、在物资条上滚动或按 [ ] 切换目标。K 全捡默认按组合总价，跳过自己放下的物品。背包里可切「生存优先」，缺少止血包时优先拿一个。装不下时可选一件物品交换。</dd>
+        <dt>整理</dt><dd>在背包里点放下，或右键物品、选中后按 Delete。每次只放一件。每把枪独立保存弹数和配件。长按 R 或点弹量可指定弹盒补给对象。整盒补半匣携行枪子弹或两匣职业备弹，剩余用量保留。</dd>
         <dt>风险</dt><dd>倒地后有 20 秒抢救。阵亡、放弃行动会掉落随身物品，队友可以捡回。短暂掉线请从原页面重连。职业基础装备与战员成长不受损失。</dd>
-        <dt>军械库</dt><dd>四区自由探索。西北风险最低，东南更危险且有高价战利品。中央首领可绕开。注意限时补给和敌队，物资先到先得。</dd>
-        <dt>撤回</dt><dd>开局即可撤离。M 打开地图选目的地，N 切换撤离点。在圈内按 T 或点呼叫，敌队进圈会打断 8 秒倒数。只有离开瞬间在圈内的生还者能带回装备。一队离开不影响其他队。</dd>
+        <dt>军械库</dt><dd>四区自由探索，中央首领可绕开。东北和东南每局各有一处金环军械箱。强开要守 6 秒，本队最近的撤离点会被追踪 24 秒。队友站断电圈时可用 1.8 秒静默开启。补给需拾取后使用。</dd>
+        <dt>潜入</dt><dd>诊所西侧有门。机务仓东墙外按 C 可断电 15 秒。船坞库内东北侧按 C 放下外梯翻出，30 秒内所有小队均可从北侧攀入。手机点对应按钮。</dd>
+        <dt>调度</dt><dd>无尽围城打开科技面板，可标记险情。靠近核心能调度工程队，每 10 秒抢修最多 3 座工事，或给弹量不超过一半的塔补弹。消耗共享建材。从第六天起，普通守夜前还有可选委托，入夜时兑现奖励。</dd>
+        <dt>轮盘</dt><dd>菜单中切换左右手布局。圆形部位键轻触轮换，按住向屏幕内侧滑动，松手选部位。滑回圆心取消。</dd>
+        <dt>岔路</dt><dd>末日车队第 2、4 章，到达 28% 前派人先到断电闸，断电可走快速通道。单人可停车先去。随车绕行能全队补一匣和 2 零件。</dd>
+        <dt>撤回</dt><dd>开局即可撤离。M 打开地图选目的地，N 切换撤离点。进圈按 T 或点呼叫发起集合。全员到齐才会倒数，离圈或敌队进圈都会打断。请先救起倒地队友。一队离开不影响其他队。</dd>
         <dt>组队</dt><dd>扫码只打开首页。点顶部在线人数切换小队，也可另建小队。队员准备后由队长开局，可中途加入。</dd>
         <dt>移动</dt><dd>拖左摇杆或按 WASD / 方向键。点冲刺或按 Shift，短暂无敌，可穿过尸群。</dd>
-        <dt>射击</dt><dd>四职业自动锁敌。按住右侧、空格、F 或鼠标左键开火，松开停火。拖右摇杆或用鼠标指向目标可优先选择方向。点弹药或按 R 换弹。</dd>
-        <dt>部位</dt><dd>点左上角「头 / 胸 / 腿」或按 1 / 2 / 3 切换。默认瞄胸时，鼠标直接点中感染者的头或腿也能精准射击。瞄头伤害高，开火间隔延长一半。瞄腿可击倒感染者，迫使其爬行。重型更难击倒。建造、无线电和投票优先使用数字键。</dd>
+        <dt>射击</dt><dd>点按单发，按住连射。空格、F 和居中摇杆全向锁敌。拖动射击摇杆或用鼠标左键指向时只辅助前方，可在菜单恢复全向锁敌。收起地图和背包后继续移动，开火需重新按键。</dd>
+        <dt>部位</dt><dd>点左上角「头 / 胸 / 腿」或按 1 / 2 / 3 切换。默认瞄胸时，鼠标直接点中感染者的头或腿也能精准射击。瞄胸适合走射。自动瞄头停步稳定后高伤，开火间隔延长一半。扫腿可打断进攻并迫使敌人爬行，连续击倒两名后敌人会短暂抵抗。建造、无线电和投票优先使用数字键。</dd>
         <dt>镜头</dt><dd>游戏菜单可切换标准与近景。按 = 拉近，按 − 拉远。近景更便于看清动作，注意小地图上的侧翼来敌。</dd>
         <dt>击飞</dt><dd>重装兵霰弹枪和新星贴身开火能将感染者轰飞。首领免疫击倒和击飞，须先破防。榴弹、固定机枪、供血囊和敌队干员不区分部位。</dd>
         <dt>电台</dt><dd>搜救和车队每章会收到一次呼叫。点选方案或按 1 / 2 投票，战斗继续。全员作答后立即执行，超时按多数票，平票或无人应答执行第一项。点右上角笔记本或按 O 查阅行动日志。</dd>
@@ -449,9 +461,9 @@
         <dt>科技</dt><dd>无尽围城中点「科技」或按 N。选择研发项目，查看效果后确认。研究点全队共享，守过一夜获得 2 点，搜警报箱可得 1 点，每天最多两次。全部研发完毕后，警报箱改为奖励建材。</dd>
         <dt>存档</dt><dd>无尽围城建好核心后自动保存。队长可从菜单进入「据点存档」，保存并让全队回到首页。下次在同一主机点「继续存档」，也可输入存档码。队友用原代号归队，点「接管」可换到未占用的原角色。若夜间失守，可选择白天备份。单人离线存档在当前浏览器。</dd>
         <dt>搜刮</dt><dd>从仓库南门进入，靠近箱子点击搜刮或按 C。搜刮期间不能开火，离开会中断。不同箱子侧重弹药、医疗或零件。红箱会招来疾行者，留人守门。</dd>
-        <dt>背包</dt><dd>点左上角武器名或按 B。X 切枪，H 急救。靠近队友按 G 递急救包，J 递特殊武器。职业枪打空后用手枪自卫。搜打撤中携行枪打空后，有弹药盒时按 R 或点弹量即可补弹并切回。</dd>
+        <dt>背包</dt><dd>点左上角武器名或按 B。X 切枪，H 急救。靠近队友按 G 递急救包，J 递特殊武器。职业枪打空后用手枪自卫。短按 R 只给手中枪换弹。搜打撤中接枪或补空枪后按 X 切换。</dd>
         <dt>零件</dt><dd>全队共享 12 个零件位。在背包里选择补给。Z 花 1 件为职业枪补 2 匣，Y 在隘口防线圈内花 2 件修复 35 点耐久，U 花 3 件呼叫空袭。铁壁围城的建材与零件分开计算。</dd>
-        <dt>技能</dt><dd>E 发动职业技能。V 使用战术。突击手用燃烧弹链压制，重装兵震退尸群，医护兵放诱饵吸引敌人，工程师用电弧陷阱封路。</dd>
+        <dt>技能</dt><dd>E 发动职业技能。医护脉冲只救视线内的队友与幸存者，出现「遮挡」先绕墙。V 使用战术。突击手用燃烧弹链压制，重装兵震退尸群，医护兵放诱饵吸引敌人，工程师用电弧陷阱封路。</dd>
         <dt>变种</dt><dd>橙色殉爆者靠近时撤出爆炸圈。横向躲开红色突袭者的扑击。紫色号令者会让周围感染者狂热。破城者会投石砸毁工事，按 Q 标记可打断蓄力，重装兵的防护力场能保护工事。</dd>
         <dt>标记</dt><dd>点标记或按 Q 指定集火目标，4 秒内全队对它造成双倍伤害。鼠标右键指定敌人或集合点。倒地时改为求救。</dd>
         <dt>地图</dt><dd>点小地图或按 M 展开全港地图，再点地图选导航目的地，其他模式可直接标记。高地扩大射程，建筑挡住子弹，可沿道路绕行。</dd>
@@ -459,7 +471,7 @@
         <dt>护送</dt><dd>接触两名失联者后，掩护他们步行抵达接应车。别把伤员落下。尖啸时靠近他们按 Q，倒地后有 12 秒可贴身抢救，医护兵也能用技能救人。每位获救者会给小队提供不同补给。</dd>
         <dt>宝箱</dt><dd>目标完成后，靠近宝箱按 P 或点开箱。联合补给箱和特勤密箱需要两人靠近，只剩一人能战斗时可独开。全队分到临时补给和补给券。每章保住新券的一半，撤离时带回剩余部分，无尽模式每五夜结清。</dd>
         <dt>成长</dt><dd>在首页点「成长」升级装备，出发前装备一件。切到「搜救关卡」选择行动，队长通关后可带全队挑战下一关。职业技能与小队牌组独立生效。</dd>
-        <dt>救援</dt><dd>靠近倒地队友 2 秒，多人救得更快。受伤会中断救援。过关自动救起，走近医疗包回血。</dd>
+        <dt>救援</dt><dd>靠近倒地队友 2 秒，多人救得更快。敌队枪击、爆炸和感染者造成的命中都会打断受击者的救援。短暂断线保留原地角色 12 秒，仍会受伤，需在原页面重连。</dd>
         <dt>任务</dt><dd>携电池开火会引发短路。多人复电时一人运电池，另一人在电台接应。双塔同时站圈，躲开放电。单人可独自送电，依次接通双塔。静默搜仓、无伤取样、运电不短路各多拿 1 个零件。</dd>
         <dt>车队</dt><dd>贴近车辆，击退贴车的感染者。抛锚时留人守车，派队友拆路障或接电缆。单人可直接离开车辆前往维修点。</dd>
         <dt>围城</dt><dd>首日天黑前必须放置据点核心，全队只有一座，无法迁移。白天靠近废料堆自动拾取建材，进仓搜刮收获更多。地图红箭头是今晚的来袭方向，黄昏时尽快回防。第二夜起，非暴君夜守住开场 22 秒的支线目标可多拿 1 个零件。</dd>
@@ -542,6 +554,10 @@
         <button id="screenMode" hidden>全屏游戏</button>
         <button id="saveMenu" type="button" hidden>据点存档</button>
       </div>
+      <div class="settings-row">
+        <button id="thumbLayout" type="button">触屏 · 经典</button>
+        <label class="turnAssist"><input id="wideAim" type="checkbox">指向空处时允许转身锁敌</label>
+      </div>
       <button class="primary dismiss">继续战斗</button><button class="leave">退出对局 · 返回首页</button>
     </div>
     <div id="results" hidden>
@@ -559,57 +575,58 @@
   </svg>
   <div><div class="reportLabel"><b></b><small></small></div><strong></strong><p></p></div>
 </aside>
-<script src="terrain.js"></script>
-<script src="fortress.js"></script>
-<script src="raid.js"></script>
-<script src="evacuees.js"></script>
-<script src="campaign.js"></script>
-<script src="radio-lines.js"></script>
-<script src="career.js"></script>
-<script src="abilities.js"></script>
-<script src="story.js"></script>
-<script src="bosses.js"></script>
-<script src="port-raid.js"></script>
-<script src="match.js"></script>
-<script src="operations.js"></script>
-<script src="encounters.js"></script>
-<script src="missions.js"></script>
-<script src="game.js"></script>
-<script src="checkpoint.js"></script>
-<script src="arena.js"></script>
-<script src="charts.js"></script>
-<script src="flatport.js"></script>
-<script src="flat-skills.js"></script>
-<script src="art.js"></script>
-<script src="portraits.js"></script>
-<script src="three.min.js"></script>
-<script src="district.js"></script>
-<script src="port.js"></script>
-<script src="motion-capture.js"></script>
-<script src="skinned.js"></script>
-<script src="actors.js"></script>
-<script src="vehicles.js"></script>
-<script src="ordnance.js"></script>
-<script src="stronghold.js"></script>
-<script src="quay.js"></script>
-<script src="kinetics.js"></script>
-<script src="fields.js"></script>
-<script src="scene.js"></script>
-<script src="radio-bank.js"></script>
-<script src="audio.js"></script>
-<script src="build-ui.js"></script>
-<script src="hud.js"></script>
-<script src="archives.js"></script>
-<script src="mission-ui.js"></script>
-<script src="gear-art.js"></script>
-<script src="career-ui.js"></script>
-<script src="raid-model.js"></script>
-<script src="raid-ui.js"></script>
-<script src="dock.js"></script>
-<script src="lineup.js"></script>
-<script src="explore-ui.js"></script>
-<script src="room.js"></script>
-<script src="online.js"></script>
-<script src="client.js"></script>
+<script src="terrain.js?v=14.0.0"></script>
+<script src="fortress.js?v=14.0.0"></script>
+<script src="raid.js?v=14.0.0"></script>
+<script src="evacuees.js?v=14.0.0"></script>
+<script src="campaign.js?v=14.0.0"></script>
+<script src="radio-lines.js?v=14.0.0"></script>
+<script src="career.js?v=14.0.0"></script>
+<script src="abilities.js?v=14.0.0"></script>
+<script src="story.js?v=14.0.0"></script>
+<script src="bosses.js?v=14.0.0"></script>
+<script src="port-raid.js?v=14.0.0"></script>
+<script src="match.js?v=14.0.0"></script>
+<script src="operations.js?v=14.0.0"></script>
+<script src="encounters.js?v=14.0.0"></script>
+<script src="missions.js?v=14.0.0"></script>
+<script src="game.js?v=14.0.0"></script>
+<script src="checkpoint.js?v=14.0.0"></script>
+<script src="arena.js?v=14.0.0"></script>
+<script src="charts.js?v=14.0.0"></script>
+<script src="flatport.js?v=14.0.0"></script>
+<script src="flat-skills.js?v=14.0.0"></script>
+<script src="art.js?v=14.0.0"></script>
+<script src="portraits.js?v=14.0.0"></script>
+<script src="three.min.js?v=14.0.0"></script>
+<script src="district.js?v=14.0.0"></script>
+<script src="port.js?v=14.0.0"></script>
+<script src="motion-capture.js?v=14.0.0"></script>
+<script src="skinned.js?v=14.0.0"></script>
+<script src="actors.js?v=14.0.0"></script>
+<script src="vehicles.js?v=14.0.0"></script>
+<script src="ordnance.js?v=14.0.0"></script>
+<script src="stronghold.js?v=14.0.0"></script>
+<script src="quay.js?v=14.0.0"></script>
+<script src="kinetics.js?v=14.0.0"></script>
+<script src="fields.js?v=14.0.0"></script>
+<script src="scene.js?v=14.0.0"></script>
+<script src="radio-bank.js?v=14.0.0"></script>
+<script src="audio.js?v=14.0.0"></script>
+<script src="build-ui.js?v=14.0.0"></script>
+<script src="hud.js?v=14.0.0"></script>
+<script src="archives.js?v=14.0.0"></script>
+<script src="mission-ui.js?v=14.0.0"></script>
+<script src="gear-art.js?v=14.0.0"></script>
+<script src="career-ui.js?v=14.0.0"></script>
+<script src="raid-model.js?v=14.0.0"></script>
+<script src="raid-ui.js?v=14.0.0"></script>
+<script src="dock.js?v=14.0.0"></script>
+<script src="lineup.js?v=14.0.0"></script>
+<script src="explore-ui.js?v=14.0.0"></script>
+<script src="room.js?v=14.0.0"></script>
+<script src="online.js?v=14.0.0"></script>
+<script src="solo-store.js?v=14.0.0"></script>
+<script src="client.js?v=14.0.0"></script>
 </body>
 </html>

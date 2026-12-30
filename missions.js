@@ -24,14 +24,56 @@
 
   const lines=typeof module!=='undefined'&&module.exports?require('./radio-lines.js'):globalThis.RadioLines;
   const days=['最后一台发报机','一车氧气','断电病房','隔墙的敲击声','岸边的脚印'];
+  // These contracts run alongside the main clock. Their state, including
+  // payouts and declined requests, travels with the camp in a checkpoint.
+  function contract(g){
+    const c=g.camp,low=c.buildings.some(b=>b.type==='tower'&&b.ammo<=b.capacity/3);
+    const lost=c.broken>(c.brokenAtDusk??c.broken)||c.lastWatch==='lost'||c.core.hp<c.core.maxHp*.65;
+    const clean=!c.hitLastNight&&c.lastWatch!=='lost';
+    const kind=lost?'breach':low?'ammo':clean?'quiet':'patrol';
+    const alarm=g.loot.some(b=>!b.opened&&b.alarm);
+    const [title,cue,task,bonus]={
+      breach:[c.lastWatch==='lost'?'接应中断':'缺口未封','day2','新建一段围墙','入夜核心修复 25%'],
+      ammo:['空弹链','day3','搜一座仓库','入夜全塔补半仓'],
+      quiet:[c.lastWatch==='saved'?'平安回港':'寂静清晨','day4',alarm?'搜一座警报仓':'搜一座仓库','入夜全员护甲 +25'],
+      patrol:['外围哨戒','day4','回收 3 建材','入夜全队补一匣']
+    }[kind];
+    return {kind,title,cue,task,bonus,alarm,status:'open',start:c.gathered};
+  }
+  function updateJob(g,events,nightfall){
+    const c=g.camp,j=c.job;
+    if(!j)return;
+    if(j.status==='open'){
+      const ok=j.kind==='breach'?events.some(e=>e.type==='construct'&&e.action==='wall'):
+        j.kind==='ammo'||(j.kind==='quiet'&&!j.alarm)?events.some(e=>e.type==='loot'&&e.first):
+        j.kind==='quiet'?c.samples>0:c.gathered-j.start>=3;
+      if(ok||nightfall){
+        j.status=ok?'earned':'expired';
+        log(g,ok,j.title,ok?j.bonus:'未完成委托，原计划守夜',true);
+      }
+    }
+    if(!nightfall||j.status!=='earned')return;
+    j.status='paid';
+    if(j.kind==='breach')c.core.hp=Math.min(c.core.maxHp,c.core.hp+Math.ceil(c.core.maxHp/4));
+    if(j.kind==='ammo')for(const b of c.buildings)if(b.type==='tower')b.ammo=Math.min(b.capacity,b.ammo+Math.ceil(b.capacity/2));
+    for(const p of g.players)if(p.hp>0&&p.connected){
+      if(j.kind==='quiet')p.plates=Math.min(75,p.plates+25);
+      if(j.kind==='patrol')p.reserve=Math.min(p.capacity,p.reserve+p.mag);
+    }
+  }
   function briefing(g,resuming=false){
     const c=g.camp,s=g.station;
     if(!c||!s)return;
     const boss=c.bossNight,i=boss?4:g.wave<=5?g.wave-1:1+(g.wave-6)%3;
+    if(!night(c)&&c.endless&&g.wave>5&&!resuming){
+      delete c.job;
+      if(!boss&&c.core)c.job=contract(g);
+    }
+    const job=!night(c)&&c.job;
     const guard=night(c)&&g.wave>1&&!boss&&(!resuming||!!s.watch);
     const tower=resuming?s.watch?.tower:guard&&g.wave%2===1&&c.buildings.some(b=>b.type==='tower'&&b.hp>0);
-    const id=!night(c)?'day'+(i+1):boss?(c.endless?'boss':'boat'):!guard?'night':tower?'tower':'oxygen';
-    const title=!night(c)?days[i]:boss?'堤岸震动':guard?(tower?'照亮回家的路':'氧气接驳'):g.wave===1?'第一道防线':'守住防线';
+    const id=job?job.cue:!night(c)?'day'+(i+1):boss?(c.endless?'boss':'boat'):!guard?'night':tower?'tower':'oxygen';
+    const title=job?job.title:!night(c)?days[i]:boss?'堤岸震动':guard?(tower?'照亮回家的路':'氧气接驳'):g.wave===1?'第一道防线':'守住防线';
     s.story={speaker:'领航员 · 老周',title,line:lines[id],cues:[id]};
     if(guard&&!resuming)s.watch={tower,left:22};
   }
@@ -48,6 +90,7 @@
     if(rewarded)g.parts++;
     log(g,!lost,s.story.title,lost?(w.tower?'塔台倒塌，车队改道':'接驳中断，转用备用氧气'):
       (w.tower?'车队安全入城':'供氧恢复')+(rewarded?' · 零件 +1':' · 零件已满'),true);
+    if(g.camp.endless)g.camp.lastWatch=lost?'lost':'saved';
     delete s.watch;
   }
   function before(g){
@@ -73,6 +116,7 @@
     if(prev.burrowed&&!s.burrowed)log(g,true,'封锁双裂口',s.lord?s.lord.name+'破土，重新击破弱点':'暴君破土，躲开冲击波',true);
     if(c){
       if(!prev.core&&c.core)log(g,true,'建立据点','诊所收到信号，赶在天黑前布防',true);
+      if(c.job&&!prev.night)updateJob(g,events,night(c));
       if(!prev.night&&night(c)){
         log(g,true,'第 '+g.wave+' 天 · 日落前布防','全员回防 · '+c.fronts.map(f=>f.label).join('、')+'面来袭');
         briefing(g);

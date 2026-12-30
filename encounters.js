@@ -193,7 +193,7 @@
       for (const d of [233, 188, 287]) {
         const x = door.x + Math.sin(angle) * d, y = door.y + Math.cos(angle) * d;
         const pos = { x, y };
-        if (!Terrain.walkable(x, y, r) || !Terrain.clear(door, pos, r)) continue;
+        if (!Terrain.walkable(x, y, r) || !Terrain.clear(door, pos, r) || !Terrain.clear(box,pos)) continue;
         if (team.some(p => distance2(p, pos) < sq(140)) ||
             g.zombies.some(z => distance2(z, pos) < sq(z.r + r + 10))) continue;
         g.zombies.push({ id: ++g.serial, type: 'fast', x, y, a: Math.atan2(door.y - y, door.x - x),

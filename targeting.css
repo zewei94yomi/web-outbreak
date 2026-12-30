@@ -55,3 +55,34 @@
   #play #crew i{height:2px;margin-top:0}
   #play #crew b,#play #crew span{font-size:10px}
 }
+
+.turnAssist{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;line-height:1.25;cursor:pointer}
+.turnAssist input{accent-color:#98efc4;width:19px;height:19px;flex:none}
+.touch #play{--zone-height:40px}
+.touch #play #aimZones{min-width:126px}
+#play[data-thumb=left] #touch #fire{right:auto;left:calc(var(--inset) + var(--l))}
+#play[data-thumb=left] #touch #move{left:auto;right:calc(var(--inset) + var(--r))}
+#touch #zoneWheel{
+ display:none;position:absolute;z-index:2;pointer-events:auto;touch-action:none;
+ right:calc(var(--r) + var(--diameter) + var(--inset) - 6px);
+ bottom:calc(var(--b) + var(--diameter)*.78 + var(--inset));
+ width:46px;height:46px;border-radius:50%;border:2px solid #ffcf87;color:#ffe5ba;
+ background:#142323ed;padding:0;font-size:16px;overflow:visible;--side:-1;
+}
+.touch #play:not([data-thumb=classic]):not(.constructing) #touch #zoneWheel{display:grid;place-items:center}
+#play[data-thumb=left] #touch #zoneWheel{--side:1;right:auto;left:calc(var(--l) + var(--diameter) + var(--inset) - 6px)}
+#touch #zoneWheel *{pointer-events:none;display:grid;place-items:center}
+#touch #zoneWheel i{display:none;position:absolute;width:44px;height:44px;top:0;left:0;line-height:1;
+ background:#071819f5;border:1px solid #91bdb4;border-radius:50%;font-style:normal;color:#e4fbef}
+#touch #zoneWheel.choosing i{display:grid;transform:translate(calc(var(--side)*42px),-48px)}
+#touch #zoneWheel.choosing i:nth-of-type(2){transform:translate(calc(var(--side)*66px),0)}
+#touch #zoneWheel.choosing i:nth-of-type(3){transform:translate(calc(var(--side)*42px),48px)}
+#touch #zoneWheel.choosing i.chosen{background:#ffd680;color:#081a1f;border-color:white}
+@media(max-width:750px) and (min-height:450px),(max-width:545px){
+ #touch #zoneWheel{bottom:calc(var(--b) + var(--diameter)*.78 + var(--inset) + var(--controls))}
+}
+#settings .turnAssist{min-height:42px}
+#settings #wideAim{appearance:auto;-webkit-appearance:checkbox}
+.touch #play #hud :is(#reload,#attack){min-height:37px}
+.touch #play #hud :is(#menu,#openLog){min-width:36px;min-height:36px}
+.touch #play #hud :is(#portMap,#portExit){min-height:34px}

@@ -183,18 +183,23 @@ window.makeFlatPort=function makeFlatPort(map){
       disk(x+17,38,4,'#9faaa9');
     }
     stencil(w-52,roof/2,String(id).padStart(2,'0'),38,'#ecede48a');
-    const gap=map.rooms[id-1].door.width/2;
-    box(w/2-gap,roof+9,gap*2,34,'#070e12');
-    box(w/2-gap-8,roof+6,gap*2+16,5,'#9affdd');
+    const room=map.rooms[id-1],gap=room.door.width/2,bay=room.door.x-room.x+w/2;
+    if(room.west){
+      box(0,h/2-48,8,96,'#68f7ce');
+      box(93,roof/2-23,46,46,'#d5e4d8');
+      box(97,roof/2-6,38,12,'#bd4032');box(110,roof/2-19,12,38,'#bd4032');
+    }
+    box(bay-gap,roof+9,gap*2,34,'#070e12');
+    box(bay-gap-8,roof+6,gap*2+16,5,'#9affdd');
     for(const s of [-1,1]){
-      const x=w/2+s*(gap+4);
+      const x=bay+s*(gap+4);
       box(x-5,roof+10,10,32,'#1a242c');
       box(x-2,roof+11,4,30,'#62fddc');
       for(let k=1;k<5;k++)box(x+s*17-6,roof+k*8,12,6,k%2?'#ffbd43':'#0f1722');
     }
   }
   function workshop(room){
-    const {w,h,door,side,wall,id}=room,gap=door.width/2;
+    const {w,h,door,side,wall,id}=room,gap=door.width/2,bay=door.x-room.x+w/2;
     box(1,1,w-2,h-2,'#101e2a');
     box(side,wall,w-2*side,h-wall,'#344954');
     for(let j=wall;j<h;j+=24)line(side,j,w-side,j,'#182830',2);
@@ -212,21 +217,37 @@ window.makeFlatPort=function makeFlatPort(map){
         box(u-5,y+7,10,3,'#beb692');
         box(u-11,y+19,22,3,'#ffaa37');
       }
-      const a=w/2+s*gap;
+      const a=bay+s*gap;
       box(a-1,wall,2,h-wall,'#cd9e50');
-      box(s<0?0:a,h-wall,w/2-gap,wall,'#151f2c');
-      box(s<0?0:a,h-4,w/2-gap,4,'#e6a84c');
+      box(s<0?0:a,h-wall,s<0?a:w-a,wall,'#151f2c');
+      box(s<0?0:a,h-4,s<0?a:w-a,4,'#e6a84c');
       box(a-4,h-wall,8,wall,'#7dffdc');
     }
-    box(w/2-31,h/2-39,62,42,'#0f1b27');
-    box(w/2-26,h/2-36,52,35,'#40586b');
+    if(room.west){
+      box(0,h/2-48,side,96,'#344954');
+      for(const sign of [-1,1])box(0,h/2+sign*49-2,side,4,'#71ffcf');
+      for(const n of [16,32,48])for(const sign of [-1,1])line(-n,h/2,-n-9,h/2+sign*16,'#9affe1dc',5);
+      box(w/2-7,wall,14,22,'#e3dbcf');
+      box(w/2-6,22,12,4,'#c44136');box(w/2-2,18,4,12,'#c44136');
+    }
+    if(room.ladder){
+      const u=w/2+52;
+      for(const s of [-1,1])box(u+s*10,-22,3,45,'#dd993f');
+      for(let i=-18;i<20;i+=7)box(u-10,i,20,2,'#b8c1b3');
+    }
+    if(id===5){
+      box(w-3,h/2-12,12,24,'#e4a749');box(w+2,h/2-8,5,15,'#ae3c2b');
+    }
+    const cx=room.cache.x-room.x+w/2,cy=room.cache.y-room.y+h/2;
+    box(cx-31,cy-21,62,42,'#0f1b27');
+    box(cx-26,cy-18,52,35,'#40586b');
     const roof=canvas(w,h),saved=g;
     g=roof.getContext('2d');shed(w,h,id);g=saved;
     roofs.push({room,roof});
-    pool(w/2,h+12,92,'#3eecbf66');
+    pool(bay,h+12,92,'#3eecbf66');
     for(const s of [-1,1]){
-      stripe(s<0?0:w/2+gap,h+4,w/2-gap,12);
-      for(const k of [14,29,44])line(w/2,h+k,w/2+s*20,h+k+9,'#9affe1dc',6)
+      stripe(s<0?0:bay+gap,h+4,(s<0?bay:w-bay)-gap,12);
+      for(const k of [14,29,44])line(bay,h+k,bay+s*20,h+k+9,'#9affe1dc',6)
     }
   }
   function container(w,h,id){
@@ -351,7 +372,10 @@ window.makeFlatPort=function makeFlatPort(map){
     else mast(w);
     g.restore();
     if(kind==='tower')lamp(x,N+11,'#ff6038',56);
-    if(kind==='warehouse')for(const s of [-1,1])lamp(x+s*(map.roomAt(x,y).door.width/2+3),N+h,'#66ffcd',39);
+    if(kind==='warehouse'){
+      const {door}=map.roomAt(x,y);
+      for(const s of [-1,1])lamp(door.x+s*(door.width/2+3),N+h,'#66ffcd',39);
+    }
     if(kind==='container'&&id===1){
       lamp(x-32,y-13,'#55baff',78);lamp(x-32,y+13,'#ff6038',78);
     }else if(kind==='container'&&(id%3===1||id===3)){
@@ -444,7 +468,8 @@ window.makeFlatPort=function makeFlatPort(map){
       if(Math.abs(x-cx)>hw+w/2||Math.abs(y-cy)>hh+h/2)continue;
       const inside=p=>Math.abs(p.x-x)<=w/2&&Math.abs(p.y-y)<=h/2;
       if((s.players||[]).some(p=>p.connected!==false&&(inside(p)||
-        (p.y>=door.y&&p.y<=door.y+126&&Math.abs(p.x-x)<=door.width/2+58))))continue;
+        (room.west&&Math.abs(p.y-y)<=100&&Math.abs(p.x-room.west.x)<=126)||
+        (p.y>=door.y&&p.y<=door.y+126&&Math.abs(p.x-door.x)<=door.width/2+58))))continue;
       if((s.zombies||[]).some(inside)||(s.drops||[]).some(inside)||(s.fields||[]).some(inside))continue;
       c.drawImage(roof,x-w/2,y-h/2,w,h);
     }

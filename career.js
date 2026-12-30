@@ -38,6 +38,7 @@
   function normalize(raw){
     const p=fresh();
     if(!raw||typeof raw!=='object')return p;
+    if(typeof raw.crewId==='string'&&/^[a-f0-9]{32}$/.test(raw.crewId))p.crewId=raw.crewId;
     p.raid=Raid.normalize(raw.raid);
     for(const k of ['xp','credits','wins','chapters','chests'])p[k]=integer(raw[k]);
     p.cleared=integer(raw.cleared,4);

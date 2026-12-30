@@ -8,7 +8,70 @@ const {Game,Terrain,Career,Campaign,Raid,Checkpoint,Match}=node?{
   Campaign:require('./campaign.js'),Raid:require('./raid.js'),Checkpoint:require('./checkpoint.js'),
   Match:require('./match.js')}:globalThis;
 const raidStage = id=>Number.isInteger(id)&&id>=1&&id<=4;
-const MAX_PLAYERS=4;
+const MAX_PLAYERS=4,MISSION=14;
+// Deltas operate on the public JSON representation, never on live Game
+// objects. A scalar is a replacement. [0,value] replaces a whole subtree,
+// [1,key,change,…] edits a record, [2] removes a field and [3,len,i,change,…]
+// edits an array. Reuse untouched branches so interpolation can keep the
+// previous frame. No lossy quantization or reduced near-combat update rate.
+function diff(a,b){
+  if(a===b)return undefined;
+  if(!b||typeof b!=='object')return b;
+  const list=Array.isArray(b);
+  if(!a||typeof a!=='object'||Array.isArray(a)!==list||a.id!==b.id)return [0,b];
+  if(list){
+    const edits=[3,b.length];
+    for(let i=0;i<b.length;i++){
+      const d=diff(a[i],b[i]);
+      if(d!==undefined)edits.push(i,d);
+    }
+    return edits.length>2||a.length!==b.length?edits:undefined;
+  }
+  const edits=[1];
+  for(const k of Object.keys(a))if(!Object.hasOwn(b,k))edits.push(k,[2]);
+  for(const k of Object.keys(b)){
+    const d=diff(a[k],b[k]);
+    if(d!==undefined)edits.push(k,d);
+  }
+  return edits.length>1?edits:undefined;
+}
+function patch(a,d){
+  if(!Array.isArray(d))return d;
+  if(d[0]===0)return d[1];
+  const list=d[0]===3;
+  if(!a||typeof a!=='object'||Array.isArray(a)!==list||(!list&&d[0]!==1))throw Error('bad delta');
+  const next=list?a.slice(0,d[1]):{...a};
+  for(let i=list?2:1;i<d.length;i+=2){
+    const k=d[i],change=d[i+1];
+    if(list?(!Number.isSafeInteger(k)||k<0||k>=d[1]):(typeof k!=='string'||k==='__proto__'||k==='prototype'||k==='constructor'))throw Error('bad field');
+    if(Array.isArray(change)&&change[0]===2)delete next[k];
+    else next[k]=patch(a[k],change);
+  }
+  return next;
+}
+function publishSnapshot(team,snapshot){
+  const peers=[];
+  for(const {ws} of team.seats.values())if(ws?.readyState===1&&ws.bufferedAmount<65536)peers.push(ws);
+  if(!peers.length)return;
+  const seq=team.seq=(team.seq||0)+1;
+  const full=JSON.stringify({type:'state',seq,state:snapshot});
+  let delta;
+  if(peers.some(ws=>ws.deltas)){
+    // Stringify first to detach mutable nested snapshots and omit undefined.
+    const base=team.base,next=JSON.parse(full).state;
+    if(base&&base.phase===next.phase&&base.wave===next.wave&&seq%50!==0){
+      delta=JSON.stringify({type:'delta',seq,d:diff(base,next)||[1]});
+      if(delta.length>=full.length)delta=null;
+    }
+    team.base=next;
+  }else team.base=null;
+  for(const ws of peers){
+    // A skipped packet, tab swap, late join or explicit repair request
+    // always gets a complete baseline on the next writable frame.
+    ws.send(delta&&ws.deltas&&ws.lastSeq===seq-1?delta:full);
+    ws.lastSeq=seq;
+  }
+}
 function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,profiles,randomInt,randomBytes}){
   const matches=Match.manager();
   const teams = new Map(), tokens = new Map();
@@ -36,24 +99,28 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
     [...teams.values()].find(t => t.game.phase === 'lobby' && t.seats.size < MAX_PLAYERS) ||
     teams.values().next().value;
   const leader = team => [...team.seats.values()].find(s => s.ws);
+  const blocked = team => team.game.mode==='raid'&&[...team.seats.values()].some(s=>!s.ws);
+  const preview=({id,name,role,slot,hp})=>({id,name,role,slot,down:hp<=0});
   function lobby(ws) {
     const team = choose(ws);
     const summary = t => ({
       code: t.code, phase: t.game.phase, count: t.seats.size, wave: t.game.wave || 0,
+      ...(t.game.port&&t.game.phase==='playing'?Match.clock(t.game):{}),
       mode:t.game.mode, free:!!t.game.port, sortie:t.game.sortie||0, difficulty: t.game.difficulty, captain: t.game.players.find(p => p.id === leader(t)?.id)?.name
     });
     return {
-      type: 'lobby', version, max: MAX_PLAYERS, teams: [...teams.values()].map(summary),
+      type: 'lobby', version, mission:MISSION, mapWidth:Terrain.W, max: MAX_PLAYERS, teams: [...teams.values()].map(summary),
       ...(team ? summary(team) : { code: '', phase: 'lobby', count: 0, wave: 0, difficulty: 'normal', mode:'survival' }),
       leader: team && leader(team)?.id,
+      waiting:!!team&&blocked(team),
       restoring: !!team?.pending,
-      ...(ws.seat&&team.pending?{unclaimed:team.reserve.map(({id,name,role,slot,hp})=>
-        ({id,name,role,slot,down:hp<=0}))}:{}),
+      ...(ws.seat&&team.pending?{unclaimed:team.reserve.map(preview)}:{}),
       // Never put the private save code in the public room directory.
       ...(ws.seat&&team.archive?{archive:team.archive.meta||{code:team.archive.code}}:{}),
       players: team ? [...team.seats.values()].map(seat => {
         const { id, name, role, slot } = team.game.players.find(p => p.id === seat.id);
-        return { id, name, role, slot, connected: !!seat.ws, ready: seat.ready };
+        return { id, name, role, slot, connected: !!seat.ws, ready: seat.ready,
+          ...(!seat.ws?{grace:Math.max(0,Math.ceil((seat.until-Date.now())/1000))}:{}) };
       }) : []
     };
   }
@@ -70,12 +137,29 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
   function broadcastLobby() {
     for (const ws of room.clients) sendLobby(ws);
   }
+  // This random roster ID grants no access to a personal profile. Never
+  // persist an account key or a reconnect token in a shared checkpoint.
+  function owner(account){
+    if(!account)return null;
+    if(!account.profile.crewId){
+      account.profile.crewId=randomBytes(16).toString('hex');
+      try{profiles.write(account)}catch{delete account.profile.crewId;return null}
+    }
+    return account.profile.crewId;
+  }
   function saveTeam(team,notify=false) {
     if(!team.archive||!Checkpoint.live(team.game))return false;
     try{
+      for(const seat of team.seats.values()){
+        const p=team.game.players.find(q=>q.id===seat.id);
+        if(p)p.crewId=owner(seat.account);
+      }
       const meta=storage.write(team);
       team.retryAt=0;
-      for(const {ws} of team.seats.values())if(ws)send(ws,{type:'saved',meta,notify});
+      for(const {ws} of team.seats.values())if(ws){
+        ws.memberCode=team.archive.code;
+        send(ws,{type:'saved',meta,notify});
+      }
       return true;
     }catch(err){
       team.retryAt=team.game.t+30;
@@ -127,6 +211,7 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
     if(seat.ws)saveTeam(seat.team);
     if(seat.team.archive&&!ended(game)){
       const p=game.players.find(p=>p.id===seat.id);
+      p.crewId=owner(seat.account);
       p.control={mx:0,my:0,ax:0,ay:0,assist:true,fire:false,dash:null};
       p.search=0;p.box=null;p.vote='';
       seat.team.reserve.push(p);
@@ -147,7 +232,7 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
   function profileMessage(ws,message,award,tradeOK){
     if(!ws?.account)return;
     const {key,profile}=ws.account;
-    const {receipts,...visible}=profile;
+    const {receipts,crewId,...visible}=profile;
     send(ws,{type:'career',key,profile:visible,message,award,tradeOK});
   }
   function bindCareer(seat){
@@ -169,6 +254,7 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
   }
   const activeAccount=a=>a&&[...tokens.values()].find(s=>s.account===a);
   function attach(ws, seat) {
+    ws.lastSeq=null;
     clearTimeout(seat.timer);
     if (seat.ws) {
       // A suspended tab may return before its old connection times out.
@@ -180,6 +266,7 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
     ws.selected = seat.team.code;
     const { game } = seat.team;
     seat.ws = ws;
+    seat.until=0;
     ws.seat = seat;
     if(seat.account){
       ws.account=seat.account;
@@ -188,19 +275,37 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
     seat.lastInput = 0;
     game.setConnected(seat.id, true);
     game.input(seat.id, {});
-    send(ws, { type: 'joined', id: seat.id, token: seat.token, phase: game.phase });
+    send(ws, { type: 'joined', id: seat.id, token: seat.token, phase: game.phase, graceMs });
     if(seat.gearError){send(ws,{type:'deployError'});seat.gearError=false}
     ws.previousLobby = '';
     broadcastLobby();
   }
   const ended = game => game.phase === 'won' || game.phase === 'lost';
-  function handle(ws, msg) {
+  function cancelOffer(ws,message){
+    if(!ws.offer)return;
+    if(ws.offer.request){
+      const captain=leader(ws.offer.team);
+      if(captain)send(captain.ws,{type:'reviewClosed',request:ws.offer.request});
+    }
+    clearTimeout(ws.offer.timer);
+    ws.offer=null;
+    if(message)send(ws,{type:'error',code:'substitute',message});
+  }
+  function handle(ws, msg,approved) {
     const error = (code, message) => send(ws, { type: 'error', code, message });
     const seat = ws.seat;
     const team = seat?.team;
     const game = team?.game;
+    // Old pages share the same dimensions but disagree about walls, exits,
+    // ammunition and reserved seats. Reject before even opening the ledger.
+    if(ws.page&&['career','join','resume','load'].includes(msg.type)&&
+      (msg.mapWidth!==Terrain.W||msg.mission!==MISSION))
+      return error('expired','网页与主机版本不一致，请刷新网页，仍不一致时请房主更新并重启主机');
     if (msg.type === 'ping') return send(ws, { type: 'pong', t: msg.t });
+    if(msg.type==='sync'){ws.lastSeq=null;return}
+    if(msg.type==='cancelOffer')return cancelOffer(ws);
     if(msg.type==='career'){
+      if(msg.delta===1)ws.deltas=true;
       if(!ws.account&&!seat){
         try{ws.account=profiles.open(msg.key)}
         catch{return error('profile','无法读取成长档案，请检查主机存档')}
@@ -242,20 +347,17 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       return;
     }
     if (msg.type === 'leave') {
+      cancelOffer(ws);
       if (seat) {
         ws.seat = null;
         release(seat);
       }
       return send(ws, { type: 'left' });
     }
-    // A tab left open while its host upgrades may still have the old camera
-    // limits and automatic trigger. Do not give that page a live seat.
-    if (ws.page && ['join','resume','load'].includes(msg.type) && (msg.mapWidth !== Terrain.W || msg.mission !== 12)) {
-      return error('expired', '港区行动已更新，请刷新网页后加入');
-    }
     if (!seat && msg.type === 'resume') {
       const saved = tokens.get(msg.token);
       if (!saved) return error('expired', '重连已过期，请重新加入');
+      cancelOffer(ws);
       return attach(ws, saved);
     }
     if (!seat && msg.type === 'select') {
@@ -265,15 +367,36 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       sendLobby(ws);
       return;
     }
+    if(!seat&&msg.type==='substitute'){
+      const offer=ws.offer;
+      if(!offer||offer.request)return;
+      const slot=offer.slots.find(p=>p.id===msg.id);
+      if(!slot){cancelOffer(ws);return error('substitute','已取消席位选择')}
+      if(!offer.team)return handle(ws,offer.msg,{team:null,slot});
+      const captain=leader(offer.team);
+      if(!captain)return cancelOffer(ws,'队长暂时离线，请稍后重试');
+      offer.chosen=slot;
+      offer.request=randomBytes(12).toString('hex');
+      send(captain.ws,{type:'review',request:offer.request,name:offer.name,slot});
+      return send(ws,{type:'requested'});
+    }
+    if(seat&&msg.type==='review'&&leader(team)===seat){
+      const guest=[...room.clients].find(c=>c.offer?.team===team&&c.offer.request&&c.offer.request===msg.request);
+      if(!guest)return error('substitute','替补申请已过期');
+      if(msg.allow!==true)return cancelOffer(guest,'队长保留了原席位');
+      const offer=guest.offer;
+      return handle(guest,offer.msg,{team,slot:offer.chosen});
+    }
     if (!seat && (msg.type === 'join'||msg.type==='load')) {
+      cancelOffer(ws);
       if(activeAccount(ws.account))return error('profile','该成长档案已在队伍中，请回到原页面或使用另一台设备');
       let selected;
       if(msg.type==='load'){
-        if(teams.size>=16)return error('limit','小队数量已达上限');
         const code=Checkpoint.normal(msg.archive);
         if(!Checkpoint.valid(code))return error('save','请检查 12 位存档码');
         selected=[...teams.values()].find(t=>t.archive?.code===code);
         if(!selected){
+          if(teams.size>=16)return error('limit','小队数量已达上限');
           try{selected=createTeam(storage.read(code,msg.dawn===true))}
           catch{return error('save','这台主机找不到可用的存档，请检查存档码和所选进度')}
         }else if(ended(selected.game))return error('save','原小队正在结算，请先返回首页再读档');
@@ -284,6 +407,8 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       }
       const { game, seats } = selected;
       if((seats.size?game.mode:msg.mode)==='raid'&&!selected.pending){
+        if(game.port&&game.phase==='playing'&&Match.clock(game).closed)
+          return error('sealed','封锁前 90 秒停止增援，装备未扣除。请另建小队或等待返航');
         if(!ws.account){
           if(!seats.size)teams.delete(selected.code);
           return error('profile','搜打撤需要先连接个人档案');
@@ -298,17 +423,48 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       const token = randomBytes(24).toString('hex');
       const role = typeof msg.role === 'string' && Object.hasOwn(Game.ROLES, msg.role) ? msg.role : 'assault';
       const reserve=selected.reserve;
-      const prior=reserve.find(p=>p.name===name)||reserve.find(p=>p.role===role)||reserve[0];
+      // Legacy anonymous hosts can only match a unique name when the
+      // connection also knows the private code. Nicknames alone never grant a seat.
+      const code=selected.archive?.code;
+      const legacy=!ws.account&&code&&(Checkpoint.normal(msg.archive)===code||ws.memberCode===code);
+      const same=legacy?reserve.filter(p=>!p.crewId&&p.name===name):[];
+      let prior=reserve.find(p=>p.crewId&&p.crewId===ws.account?.profile.crewId)||
+        (same.length===1?same[0]:null);
+      if(!prior&&reserve.length){
+        const spare=reserve.length+seats.size<MAX_PLAYERS;
+        const target=approved?.slot;
+        if(target&&(approved.team===selected||!approved.team&&!seats.size)){
+          prior=reserve.find(p=>p.id===target.id&&p.name===target.name&&p.role===target.role);
+          if(!prior&&!(target.fresh&&spare)){
+            if(!seats.size)teams.delete(selected.code);
+            return error('substitute','席位已变化，请重新选择');
+          }
+        }else{
+          if(!seats.size)teams.delete(selected.code);
+          const slots=reserve.map(preview);
+          if(spare)slots.push({id:'new',fresh:true,name:name||'新队员',role});
+          ws.offer={team:seats.size?selected:null,msg:seats.size?{...msg,type:'join',code:selected.code}:msg,name:name||'新队员',slots,
+            timer:setTimeout(()=>cancelOffer(ws,'席位选择已过期，请重新加入'),45000)};
+          ws.offer.timer.unref?.();
+          send(ws,{type:'roster',slots,captain:!seats.size});
+          return;
+        }
+      }else if(!prior&&approved&&!approved.slot.fresh)return error('substitute','原席位已有人归队');
       // IDs of saved players survive host restarts. Fresh endless recruits
       // use a separate namespace so abandoned tower ownership stays intact.
       const id=prior?.id||(selected.archive?'r'+randomBytes(8).toString('hex'):String(++serial));
       if(prior){
         reserve.splice(reserve.indexOf(prior),1);
-        prior.connected=true;
+        prior.crewId=owner(ws.account);
+        prior.connected=true;prior.reconnecting=false;
         if(!selected.pending)game._applyUpgrades(prior);
         game.players.push(prior);
         game._checkVotes();
       }else if (!game.add(id, name || '玩家' + id, role)) return error('full', '小队已满，最多 4 人');
+      else if(reserve.length){
+        const p=game.players.find(q=>q.id===id);
+        p.slot=[0,1,2,3].find(i=>!reserve.some(q=>q.slot===i)&&!game.players.some(q=>q!==p&&q.slot===i));
+      }
       // Quick start never bypasses an existing squad's ready check.
       if(!seats.size&&!selected.pending)game.freeRaid=true;
       if (!seats.size && game.phase === 'lobby'&&!selected.pending) {
@@ -331,12 +487,15 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       switch (msg.type) {
         case 'claim': {
           if(!team.pending)return error('save','仅续玩集结时可更换席位');
+          if(!captain)return error('leader','仅队长可以确认更换存档席位');
           const i=team.reserve.findIndex(p=>p.id===msg.id);
           if(i<0)return error('save','这个席位已有人选择');
           const j=game.players.findIndex(p=>p.id===seat.id);
           Career.unbind(game,seat.id);
           [team.reserve[i],game.players[j]]=[game.players[j],team.reserve[i]];
-          game.players[j].connected=true;
+          team.reserve[i].crewId=null;
+          game.players[j].crewId=owner(seat.account);
+          game.players[j].connected=true;game.players[j].reconnecting=false;
           seat.id=game.players[j].id;
           bindCareer(seat);
           seat.ready=false;
@@ -375,9 +534,15 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
             resetReady(team);
           }
           break;
+        case 'dismiss': {
+          if(!captain)return error('leader','由队长管理掉线席位');
+          const absent=[...team.seats.values()].find(s=>s.id===msg.id&&!s.ws);
+          if(!absent)return error('waiting','队员已重连或离队');
+          return release(absent);
+        }
         case 'launch':
           if (!captain) return error('leader', '由队长带队出发');
-          if(game.mode==='raid'&&[...team.seats.values()].some(s=>!s.ws))
+          if(blocked(team))
             return error('waiting','有队员正在重连，请等他归队或离队后出发');
           if ([...team.seats.values()].some(s => s !== seat && s.ws && !s.ready))
             return error('waiting', '还有队友未准备');
@@ -405,6 +570,7 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       game.input(seat.id, {
         mx: axis(msg.mx), my: axis(msg.my), ax: axis(msg.ax), ay: axis(msg.ay),
         zone:msg.zone,zoneTarget:msg.zoneTarget,
+        wideAim:msg.wideAim===true,cancelFire:msg.cancelFire===true,
         assist: msg.assist === true, fire: msg.fire === true, reload: msg.reload === true,
         search:msg.search===true, swap:msg.swap===true, kit:msg.kit===true, give:msg.give===true, pass:msg.pass===true,
         build:msg.build,order:msg.order,chest:Number.isSafeInteger(msg.chest)?msg.chest:undefined,
@@ -451,14 +617,16 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       if (msg && typeof msg === 'object') handle(ws, msg);
     });
     ws.on('close', () => {
+      cancelOffer(ws);
       const seat = ws.seat;
       if (!seat) return;
       const { game } = seat.team;
       if(![...seat.team.seats.values()].some(s=>s!==seat&&s.ws))saveTeam(seat.team);
       seat.ws = null;
+      seat.until=Date.now()+graceMs;
       seat.ready = false;
       game.input(seat.id, {});
-      game.setConnected(seat.id, false);
+      game.setConnected(seat.id, false,true);
       broadcastLobby();
       seat.timer = setTimeout(() => release(seat), graceMs);
       seat.timer.unref?.();
@@ -472,11 +640,16 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       ws.ping();
     }
   }, 4000);
-  let even = false;
+  let even = false,nextDirectory=0;
   const tick = setInterval(() => {
     even = !even;
     const now = Date.now();
+    if(now>=nextDirectory){
+      nextDirectory=now+1000;
+      for(const ws of room.clients)if(!ws.seat||[...ws.seat.team.seats.values()].some(s=>!s.ws))sendLobby(ws);
+    }
     matches.prepare(.02);
+    const publish=[];
     for (const team of teams.values()) {
       const { game, seats } = team;
       if (game.phase === 'lobby') continue;
@@ -489,8 +662,13 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
           game.input(seat.id, {});
         }
       }
-      if (!connected) continue;
+      if (!connected&&!Match.shared(game)) continue;
       game.step(.02);
+      if(connected)publish.push(team);
+    }
+    // Publish only after all squads' damage and rescue passes have finished.
+    for(const team of publish){
+      const {game,seats}=team;
       if(team.archive&&!(team.retryAt>game.t)&&Checkpoint.due(game,team.archive.meta))saveTeam(team);
       if (!even) continue;
       if (team.phase !== game.phase || team.wave !== game.wave) {
@@ -501,22 +679,27 @@ function attach(server,room,{firstGame=new Game(),version,graceMs=12000,storage,
       // Idle result screens need only an occasional refresh.
       if (ended(game) && now - team.lastResult < 500) continue;
       team.lastResult = ended(game) ? now : 0;
-      const state = JSON.stringify({ type: 'state', state: game.snapshot() });
-      for (const { ws } of seats.values()) {
-        if (ws && ws.readyState === 1 && ws.bufferedAmount < 65536) ws.send(state);
+      const snapshot=game.snapshot();
+      for(const seat of seats.values())if(!seat.ws){
+        const p=snapshot.players.find(q=>q.id===seat.id);
+        if(p?.reconnecting)p.grace=Math.max(0,Math.ceil((seat.until-now)/1000));
       }
+      publishSnapshot(team,snapshot);
     }
   }, 20);
   server.on('close', () => {
     clearInterval(heartbeat);
     clearInterval(tick);
     for (const seat of tokens.values()) clearTimeout(seat.timer);
+    for (const ws of room.clients)cancelOffer(ws);
     room.close();
   });
   return room;
 }
 
 
+attach.wire={diff,patch,publishSnapshot};
+attach.mission=MISSION;
 if(node)module.exports=attach;
 else globalThis.attachHost=attach;
 })();

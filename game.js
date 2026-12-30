@@ -10,6 +10,7 @@
   const Match=common?require('./match.js'):globalThis.Match;
   const Career=common?require('./career.js'):globalThis.Career;
   const Raid=common?require('./raid.js'):globalThis.Raid;
+  const PortRaid=common?require('./port-raid.js'):globalThis.PortRaid;
   const Bosses=common?require('./bosses.js'):globalThis.Bosses;
   const Encounters = typeof module !== 'undefined' && module.exports
     ? require('./encounters.js') : globalThis.Encounters;
@@ -25,7 +26,7 @@
       hp: 100, mag: 24, reload: 1.2, interval: 0.125, range: 310, manual: 490, damage: 1, cd: 18
     },
     medic: {
-      name: '医护兵', weapon: '冲锋枪', skill: '急救脉冲', desc: '半径 175 内回复 45 生命，立即救起倒地队友',
+      name: '医护兵', weapon: '冲锋枪', skill: '急救脉冲', desc: '半径 175 内视线可达的伤员回血 45 或起身',
       hp: 100, mag: 36, reload: 1.15, interval: 0.1, range: 250, manual: 380, damage: 1, cd: 20
     },
     engineer: {
@@ -97,6 +98,11 @@
       u.zoneTarget!=null&&u.zoneTarget!==target?.id)return 'body';
     return zoneOf(u.zone);
   }
+  function settling(p,lock){
+    if(lock.manual||!lock.target||shotZone(p,lock.target)!=='head')return false;
+    return !!(p.control.mx||p.control.my||p.dashing||
+      (weapon(p)===PISTOL||distance2(p,lock.target)>sq(115))&&!(p.focusTime>=.21));
+  }
   const elite = z => z.type === 'boss' || z.type === 'spitter' || z.type === 'tank';
   function reach(a, b, range) {
     // Firing downhill extends the effective range by up to 20%.
@@ -127,6 +133,10 @@
 
   function nearby(s,p) {
     if (!p?.hp || s.phase !== 'playing' || !s.loot?.length) return null;
+    if(s.port){
+      const fixture=PortRaid.fixture(s,p);
+      if(fixture)return fixture;
+    }
     const room = Terrain.roomAt(p.x,p.y);
     return room && s.loot.find(box => box.room === room.id && (!box.opened || box.weapon) &&
       distance2(p,box) <= sq(SEARCH_RADIUS) && Terrain.clear(p,box)) || null;
@@ -144,6 +154,13 @@
       if(d<=best&&Terrain.clear(p,q)){best=d;target=q}
     }
     return target;
+  }
+
+  // Same prediction for the host, teammate badges and evacuee names.
+  function pulse(p,q){
+    if(q.hp>=q.maxHp||q.connected===false||q.raid?.status==='dead'||
+       q.status&&!['down','following'].includes(q.status)||distance2(p,q)>sq(175))return '';
+    return p===q||Terrain.clear(p,q)?'aid':'blocked';
   }
 
   function control() {
@@ -244,12 +261,15 @@
       return true;
     }
 
-    setConnected(id, connected) {
+    setConnected(id, connected, grace = false) {
       const p = this.players.find(q => q.id === id);
       if (!p || typeof connected !== 'boolean') return false;
-      if (connected !== p.connected) {
+      if (connected !== p.connected || p.reconnecting) {
         if (!connected) Encounters.dropBattery(this, p);
-        p.connected = connected;
+        // A dropped transport cannot steer, shoot or assist. Its survivor is
+        // still physically present and vulnerable until the seat expires.
+        p.reconnecting = !connected && grace && p.connected && this.phase==='playing';
+        p.connected = connected || p.reconnecting;
         p.control = control();
         p.aimTarget = null;
         p.revive = p.dashing = p.search = 0;
@@ -341,8 +361,18 @@
       u.ay = component(data.ay);
       u.zone = zoneOf(data.zone);
       u.zoneTarget = Number.isSafeInteger(data.zoneTarget) ? data.zoneTarget : null;
+      const press=data.fire===true&&!u.fire;
       u.fire = data.fire === true;
+      u.wideAim=data.wideAim===true;
       u.assist = data.assist === true || (data.assist === undefined && !u.ax && !u.ay);
+      // Preserve one eligible press between ticks, including the direction
+      // before a pointer was released. Never queue behind cooldown/reload.
+      if(data.cancelFire===true)u.press=null;
+      else if(press&&this.phase==='playing'&&active(p)&&!p.search&&
+        (p.mounted?this.station.shotCd||0:p.cooldown)<=1e-8&&(p.mounted||p.equipped||!p.reload)){
+        const {ax,ay,zone,zoneTarget,assist,wideAim}=u;
+        u.press={ax,ay,zone,zoneTarget,assist,wideAim,fire:true};
+      }
       if (this.phase === 'break' && this.choices.includes(data.vote) && p.vote !== data.vote) {
         p.vote = data.vote;
         this._checkVotes();
@@ -420,7 +450,7 @@
     // window. A late joiner or a reconnect gets the remaining voting time.
     _checkVotes() {
       if (this.phase !== 'break') return;
-      const online = this.players.filter(p => p.connected&&p.raid?.status!=='dead');
+      const online = this.players.filter(p => p.connected&&!p.reconnecting&&p.raid?.status!=='dead');
       this.confirming = online.length > 0 && online.every(p => p.vote);
       this.wait = Math.max(0, this.voteDeadline - this.t);
       if (!this.confirming) return;
@@ -506,7 +536,20 @@
           p.search=0;p.box=null;return;
         }
         p.box=box.id;
-        p.search+=dt/SEARCH_TIME;
+        if(box.fixture){
+          p.search+=dt/SEARCH_TIME;
+          if(p.search>=1-1e-8){
+            PortRaid.operate(this,p,box.id);
+            p.box=null;p.search=0;
+          }
+          return;
+        }
+        const quiet=this.port&&PortRaid.switchHeld(this,p,box);
+        if(box.sealed&&!quiet&&!this.alarmed.has(box.room)){
+          Encounters.alarm(this,box);
+          this._event('challenge',box).text='警报触发 · 守住军械箱，开箱将封锁最近撤离点 24 秒';
+        }
+        p.search+=dt/(box.sealed?(quiet?1.8:6):SEARCH_TIME);
         if(p.search<1-1e-8)return;
         // Resolve the cache once on the host. Leave a replaced weapon and its
         // actual remaining rounds in the same crate for another member.
@@ -522,7 +565,8 @@
         }
         for(const q of this.players)if(q.box===box.id){q.box=null;q.search=0}
         if(this.mode==='raid'){
-          const disarmed=Raid.cache(this,p,box);
+          if(box.sealed&&!quiet)PortRaid.trace(this,box);
+          const disarmed=Raid.cache(this,p,box)||quiet;
           if(alarm&&!disarmed)Encounters.alarm(this,box);
           return;
         }
@@ -676,7 +720,7 @@
         this._event('boost', p, p.id);
       } else if (p.role === 'medic') {
         this._event('pulse', p, p.id);
-        for (const q of this.players) if (q.connected && distance2(p, q) <= sq(175)) {
+        for (const q of this.players) if (pulse(p,q)==='aid') {
           if (!q.hp) this._revive(q, p);
           else this.heal(q, 45, p.id);
         }
@@ -714,7 +758,7 @@
       // pellets off the centre line and secondary pierces remain torso hits.
       const zone=shot?.target===z.id&&!z.vessel?zoneOf(shot?.zone):'body';
       if(zone==='head'){
-        amount=z.type==='boss'||z.type==='tank'?Math.ceil(amount*1.5):Math.max(3,amount*2);
+        amount=z.type==='boss'||z.type==='tank'?Math.ceil(amount*1.5):Math.max(shot.pistol?2:3,amount*2);
       }
       if (this.upgrades.includes('hollow') && elite(z)) amount++;
       if (marked) amount *= 2;
@@ -731,6 +775,9 @@
         amount=Math.min(amount,Math.max(0,z.hp-Math.floor(z.maxHp/2)));
         if(!amount)return;
       }
+      // Two rapid sweeps are an emergency interrupt. Further automatic
+      // sweeps need a breather or a second leg hit on a fresh attacker.
+      const resistant=shot?.sweep&&p.sweepUntil>this.t&&p.sweeps>=2;
       const leg=zone==='legs'&&z.type!=='boss'&&!z.crawl&&!z.kneel;
       if(zone==='legs'){
         amount=Math.max(1,Math.floor(amount*.5));
@@ -748,7 +795,11 @@
       }
       const hit=this._impact(z.hp > 0 ? 'hit' : 'kill',z,p,amount,shot);
       if(leg){
-        if(z.type!=='tank'||z.legHit||shot.force>=1.45){
+        if((!resistant&&z.type!=='tank')||z.legHit||shot.force>=1.45){
+          if(shot.sweep){
+            if(!(p.sweepUntil>this.t))p.sweeps=0;
+            if(++p.sweeps<=2)p.sweepUntil=this.t+1.8;
+          }
           hit.cripple=true;
           z.kneel=.72;
           z.legHit=false;
@@ -831,7 +882,7 @@
         p.a = Math.atan2(u.ay, u.ax);
         const spread = (spec===ROLES.guard||p.equipped&&p.special==='nova') ? .44 : u.assist ? .21 : .12;
         const target = this._target(p, spec.manual*optics, true, spread);
-        if (target || !u.assist) return { target, manual: true, range: spec.manual*optics };
+        if (target || !u.assist || !u.wideAim) return { target, manual: true, range: spec.manual*optics };
       }
       const range=spec.range*optics*(this.crisis?.type==='fog'&&!p.mounted ? .74 : 1);
       return { target: this._target(p, range, false), manual: false, range };
@@ -841,11 +892,15 @@
       const spec=weapon(p),field=!p.mounted&&p.equipped?p.special:null;
       const buckshot=spec===ROLES.guard||field==='nova', pierce=spec===MG||field==='rail'||spec===ROLES.engineer;
       const {target, manual, range} = lock;
-      const zone=shotZone(p,target);
+      const requested=shotZone(p,target);
+      // An automatic head lock needs a steady target at distance. Fire
+      // immediately into the torso while settling, at the precision cadence.
+      const zone=settling(p,lock)?'body':requested;
       const shot=(id,end)=>{
         const e=this._event('shot',p,p.id,id,end);
         e.weapon=spec.model||p.role;
         e.zone=zone;
+        if(zone==='legs'&&!manual)e.sweep=true;
         if(buckshot)e.buckshot=true;
         if(spec.noise)e.noise=spec.noise;
         if(field)e.special=field;
@@ -862,7 +917,8 @@
       };
       if (!target && !manual) return;
       if(this.mode!=='classic')p.noise=Math.min(12,p.noise+Math.max(.09,spec.interval)*(field?2:1.35)*(spec.noise||1));
-      const interval=spec.interval*(zone==='head'?1.5:1) / (p.boost ? 1.5 : 1) / (this.upgrades.includes('rapid') ? 1.25 : 1);
+      const sustainedSweep=zone==='legs'&&!manual&&(target?.crawl||p.sweepUntil>this.t&&p.sweeps>=2);
+      const interval=spec.interval*(requested==='head'?1.5:sustainedSweep?1.16:1) / (p.boost ? 1.5 : 1) / (this.upgrades.includes('rapid') ? 1.25 : 1);
       if(spec!==MG)p.cooldown+=interval;
       if(spec===MG){
         const gun=this.station;
@@ -1011,19 +1067,24 @@
         const dt = Math.min(seconds, 0.025);
         const before=this.phase==='playing'&&Missions?.before(this);
         const reportSeq=this.reportSeq;
-        this._tick(dt);
-        if(before){
+        const shared=this.port&&Match.shared(this);
+        const rescue=this._tick(dt,shared);
+        const finish=()=>{
+          if(rescue)rescue();
+          if(!before)return;
           Missions.after(this,before,dt);
           if(this.career)Career.after(this,before,dt,reportSeq);
           else if(this.mode==='raid'&&(this.phase==='won'||this.phase==='lost')){
             for(const p of this.players)Raid.settle(this,p);
           }
-        }
+        };
+        if(shared)Match.finish(this,finish);
+        else finish();
         seconds -= dt;
       }
     }
 
-    _tick(dt) {
+    _tick(dt,shared) {
       this.t += dt;
       this.chainCd = decay(this.chainCd, dt);
       while (this.events.length && this.events[0].t < this.t - 0.4) this.events.shift();
@@ -1033,7 +1094,7 @@
         return (m.ttl = decay(m.ttl, dt)) > 0;
       });
       for (const p of this.players) {
-        p.hitThisTick = false;
+        if(!shared)p.hitThisTick = false;
         if(this.crisis?.type!=='blackout')p.skillCd = decay(p.skillCd, dt);
         p.dashCd = decay(p.dashCd, dt);
         p.boost = decay(p.boost, dt);
@@ -1059,20 +1120,35 @@
         p.control.skill = false;
       }
       Abilities?.tick(this,dt);
+      for(const p of this.players){
+        const u=p.control,press=u.press;
+        u.press=null;
+        if(press&&!u.fire&&active(p))p.control={...u,...press,released:u};
+      }
       if(this.station?.kind==='siege'&&!this.station.done){
         Operations.emplacement(this,dt,p=>
-          (!p.control.assist&&Math.hypot(p.control.ax,p.control.ay)>.01)||this._target(p,MG.range,false));
+          (Math.hypot(p.control.ax,p.control.ay)>.01)||this._target(p,MG.range,false));
       }
       for (const p of this.players) {
         p.aimTarget = null;
-        if (!active(p)) continue;
+        p.settling=false;
+        if (!active(p)){p.focusId=null;p.focusTime=0;continue}
         const cooldown=p.mounted?this.station.shotCd:p.cooldown;
         const ready = p.control.fire && !p.search && cooldown <= 1e-8 && (p.mounted||p.equipped||!p.reload);
-        if (!ready && !p.control.assist) continue;
+        if (!ready && !p.control.assist){
+          p.focusId=null;p.focusTime=0;
+          if(p.control.released)p.control=p.control.released;
+          continue;
+        }
         const lock = this._lock(p);
         p.aimTarget = lock.target?.id ?? null;
+        const steady=lock.target&&!lock.manual&&p.control.zone==='head'&&!p.control.mx&&!p.control.my&&!p.dashing;
+        p.focusTime=steady&&p.focusId===p.aimTarget?p.focusTime+dt:0;
+        p.focusId=steady?p.aimTarget:null;
+        p.settling=settling(p,lock);
         if (p.control.assist && lock.target) p.a = Math.atan2(lock.target.y - p.y, lock.target.x - p.x);
         if (ready) this._shoot(p, lock);
+        if(p.control.released)p.control=p.control.released;
       }
       this._turrets(dt);
       if (this.players.some(active)) Encounters.tick(this, dt);
@@ -1101,6 +1177,16 @@
         this.phase='lost';
         return;
       }
+      if(shared&&!clear)return ()=>this._rescue(dt,false);
+      this._rescue(dt,clear);
+      if (!clear) return;
+      if (extracting || this.mode==='siege'&&this.wave===5) this.phase = 'won';
+      else if (!this.camp && this.wave === Encounters.waves.length) Encounters.extract(this);
+      else this._beginBreak();
+    }
+
+    _rescue(dt,clear) {
+      const extracting=this.station?.kind==='extract';
       for (const p of this.players) {
         if (p.hp > 0||p.raid?.status==='dead') continue;
         if (clear) {
@@ -1108,7 +1194,7 @@
           continue;
         }
         if (!p.connected) continue;
-        const helpers = this.players.filter(q => active(q) && !q.hitThisTick && distance2(p, q) <= sq(REVIVE_RADIUS) && Terrain.clear(p,q));
+        const helpers = this.players.filter(q => active(q) && !q.reconnecting && !q.hitThisTick && distance2(p, q) <= sq(REVIVE_RADIUS) && Terrain.clear(p,q));
         const medicRank = q => q.run ? Career.rank(q,'medic') : 0;
         const speed = helpers.reduce((n,q)=>n+1+.15*medicRank(q),0) *
           (this.upgrades.includes('triage') ? 2 : 1);
@@ -1120,10 +1206,6 @@
           for (const helper of helpers.slice(1)) helper.revives++;
         }
       }
-      if (!clear) return;
-      if (extracting || this.mode==='siege'&&this.wave===5) this.phase = 'won';
-      else if (!this.camp && this.wave === Encounters.waves.length) Encounters.extract(this);
-      else this._beginBreak();
     }
 
     snapshot() {
@@ -1141,7 +1223,7 @@
         wait: round(this.wait), confirming: this.confirming, kills: this.kills, chainCd: round(this.chainCd),
         failure:this.failure,
         ...(this.port?{rivals:Match.rivals(this),squad:this.squad}:{}),
-        loot:this.loot.map(b=>({...(b.risk?{risk:b.risk}:{}),id:b.id,room:b.room,x:b.x,y:b.y,opened:b.opened,stock:b.stock,
+        loot:this.loot.map(b=>({...(b.risk?{risk:b.risk,tier:b.tier,sealed:b.sealed,unpowered:Math.max(0,Math.ceil(b.powerUntil-this.t))}:{}),id:b.id,room:b.room,x:b.x,y:b.y,opened:b.opened,stock:b.stock,
           alarm:!b.opened&&b.alarm&&!(this.station?.vault&&this.station.room===b.room&&this.station.aux.progress),
           ...(b.opened&&b.weapon?{weapon:b.weapon,rounds:b.rounds}:{})})),
         choices: [...this.choices], upgrades: [...this.upgrades],
@@ -1156,6 +1238,7 @@
         }),
         players: this.players.map(p => ({
           id: p.id, name: p.name, slot: p.slot, role: p.role, connected: p.connected,
+          ...(p.reconnecting?{reconnecting:true}:{}),
           x: coord(p.x), y: coord(p.y), a: round(p.a),
           ...(this.port?{squad:p.squad,downs:p.downs||0}:{}),
           ...Abilities?.player(p),
@@ -1165,6 +1248,7 @@
           primaryAmmo:p.ammo,primaryMag:p.mag,reserve:p.reserve,capacity:p.capacity,
           mounted:p.mounted,sidearm:sidearm(p),
           zone:zoneOf(p.control.zone),
+          ...(p.settling?{settling:true}:{}),
           hp:p.hp,maxHp:p.maxHp,ammo:p.mounted?this.station.belt:p.equipped?p.rounds:p.ammo,mag:p.equipped?(p.mounted?WEAPONS[p.special]:weapon(p)).mag:p.mag,
           reload:p.equipped||p.mounted?0:round(p.reload), reloadMax:p.reloadMax, weapon:p.equipped?p.special:p.role,
           special:p.special,rounds:p.rounds,plates:p.plates,kits:p.kits,search:round(p.search),searches:p.searches,shares:p.shares,
@@ -1194,7 +1278,7 @@
   }
 
   Object.assign(Game, {
-    MODES:Operations?.modes, ROLES, WEAPONS, nearby, partner, impactHeight, SEARCH_TIME, SEARCH_RADIUS, SHARE_RADIUS,
+    MODES:Operations?.modes, ROLES, WEAPONS, nearby, partner, pulse, impactHeight, SEARCH_TIME, SEARCH_RADIUS, SHARE_RADIUS,
     UPGRADES:{...UPGRADES,...Fortress?.rewards}, WAVES: Encounters?.waves, REVIVE_RADIUS, REVIVE_SECONDS, INTERMISSION,
     DASH_CD, PING_CD, CHAIN_CD, RELOAD: ROLES.assault.reload
   });

@@ -262,19 +262,19 @@
     for(const q of s.loot){
       if(q.opened)continue;
       const signal=port.signal?.room===q.room;
-      const color=signal?'#ffc163':q.risk>=3?'#ffdc9e':white;
-      if(!full&&!signal)continue;
+      const color=signal||q.sealed?'#ffc163':q.tier>=3?'#ffdc9e':white;
+      if(!full&&!signal&&!q.sealed)continue;
       const r=(full?(narrow?5:7):3.2)*unit;
       c.save();c.translate(q.x,q.y);
       c.fillStyle=black;c.fillRect(-r*1.35,-r*1.07,2.7*r,2.14*r);
       c.fillStyle=color;c.fillRect(-r,-r*.75,r*2,r*1.5);
       c.fillStyle=black;c.fillRect(-r,-r*.2,r*2,r*.23);c.fillRect(-r*.16,-r*.2,r*.32,r*.55);
-      if(signal)ring(0,0,r*1.85,color);
+      if(signal||q.sealed)ring(0,0,r*1.85,color);
       if(q.alarm&&full){
         c.fillStyle='#fc8549';c.beginPath();c.arc(r,-r*.73,r*.5,0,2*Math.PI);c.fill();
       }
       if(full&&!narrow){
-        const label=signal?'补给 '+Math.ceil(port.signal.left)+'s':Terrain.rooms.find(room=>room.id===q.room)?.name;
+        const label=signal?'补给 '+Math.ceil(port.signal.left)+'s':(q.sealed?'军械 · ':'')+Terrain.rooms.find(room=>room.id===q.room)?.name;
         title(0,q.y<350?r*2.2:-r*2.2,label,color,600,11);
       }
       c.restore();
